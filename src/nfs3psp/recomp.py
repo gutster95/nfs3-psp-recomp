@@ -258,7 +258,10 @@ def registers_to_locals(body: list[str], dirty: int = ALL, info: dict | None = N
                 out.append(f"{{ {flush(cin | RETURN_MASK)} {call} return/**/; }}")
                 i = k + 1 + rest.index("return;") + len("return;")
             else:
-                out.append(f"{{ {flush(cin)} {call} {reload(cclob)} }}")
+                rl = reload(cclob)
+                if name in SP_SWITCH_SYMS and locs >> 29 & 1:
+                    rl += " r29 = c->r[29];"
+                out.append(f"{{ {flush(cin)} {call} {rl} }}")
                 i = k + 1
 
     res = []
@@ -278,6 +281,10 @@ _STACK_OPS = {"lb", "lbu", "lh", "lhu", "lw", "sb", "sh", "sw"}
 RESUME_INSIDE: dict[str, set[int]] = {}   # resume points inside functions (profiles.py resume_inside)
 RESUME_INSIDE_SYMS: set[str] = set()      # functions with an entry switch (filled by Translator.function)
 SWITCH_SYMS: set[str] = set()  # functions that may switch tasks (filled in generate with RESUME_JALR)
+# Stack switches (NFS3: libapi SetSp 0x800c6e04, `move v0, sp; jr ra; move sp, a0`, used to run GTE code on the
+# scratchpad stack): functions that load sp from another register. Their callers reload r29 after the call (sp is
+# otherwise callee-saved: the caller would keep the old stack in its local while its callees use the new one).
+SP_SWITCH_SYMS: set[str] = set()
 RESUME_JALR = False          # all jalr return addresses are in-place resume points (profiles.py)
 RESUME_FULL_RETURN = False   # resume points write back callee-saved registers on return (profiles.py)
 PROFILE = None   # the disc profile in use (profiles.py; set by use_profile)
@@ -535,6 +542,11 @@ class Translator:
         if start in WRAP:
             name += "_impl"
         insns = {pc: decode(im.word(pc), pc) for pc in range(start, end, 4)}
+        for i_ in insns.values():
+            # sp loaded from another register (not sp +- x, not the frame pointer restore of alloca code)
+            if (i_.fmt in ("d,s,t", "d,t,s") and i_.rd == 29 and i_.rs not in (29, 30) and i_.rt != 29
+                    and i_.op in ("addu", "or", "add")):
+                SP_SWITCH_SYMS.add(sym(m.name, start))
         labels_in = sorted(a for a in m.labels if start <= a < end)
         targets = set(labels_in)
         inside = sorted(a for a in RESUME_INSIDE.get(m.name, ()) if start < a < end)

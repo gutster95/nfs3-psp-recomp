@@ -33,3 +33,20 @@
   - CD: the sector buffer stays loadable after a FIFO reset until the next sector (movie streaming reads the header,
     resets the FIFO, reads the sector again) - found with a CD event ring (cd ev C/I/A/R/D).
 - State: FRONT.BIN loads (vblank 14), card check, intro movies play (MDEC ~1700 macroblocks/s, XA 150 sectors/s).
+
+## 2026-11-27 - Front end and first race (PPSSPP), intro movie on the PSP
+- 24-bit display conversion enabled for every game (was GT2 Arcade only): the intro movies (Dolby logo) show
+  correctly on the real PSP (PSPLink screenshots).
+- PSP crash (address error, sh to PS1 address 1) traced through exprint -> mem_slow_w16 -> f_800d0f1c (libgte
+  VectorNormalS-type, hand-written): it calls 0x800d0f8c, which returns its results in t0-t2, and expects a1 to
+  survive the call. The GT2 register flow assumed the C ABI (calls kill all caller-saved registers, results only
+  in v0/v1) -> a1 was never written back, t0-t2 not reloaded. regflow.py now uses exact semantics: CLOB = every
+  register a function or its callees may write (solved first), a call kills only its callee's CLOB (minus
+  callee-saved), callers reload exactly that. Costs some extra reloads after calls (to be trimmed with liveness).
+- Stack switches: libapi SetSp (0x800c6e04, `move v0, sp; jr ra; move sp, a0`) runs GTE code on a scratchpad
+  stack (0x1F8003FC). Callers of such functions (recomp.py SP_SWITCH_SYMS) reload r29 after the call;
+  rt_check_sp accepts scratchpad stacks.
+- PPSSPP (me_gpu=0, START every 300 vblanks): intro movies -> front end (Track Hometown, Corvette, Opponents,
+  Race screens) -> **race on Hometown with HUD**, pause menu. ~40k primitives/s in the race.
+- Known: road texture shows as a blue/purple checkerboard; the PSP stopped answering PSPLink after the address
+  error (needs a power cycle).

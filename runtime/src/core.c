@@ -97,7 +97,10 @@ void rt_jump(PsxCpu *c, uint32_t addr) { dispatch(c, addr, "jump"); }
 
 void rt_check_sp(uint32_t sp)
 {
-    if ((sp & 0x1FFFFFFFu) >= 0x00800000u) fatal(0, "stack pointer %08x outside main RAM", (unsigned)sp);
+    /* main RAM, or the scratchpad (NFS3 runs GTE code on a scratchpad stack via libapi SetSp(0x1F8003FC); the
+     * unchecked sp accessors reach it: g_ram + (sp & 0x1FFFFF) is the scratchpad's place in g_ram) */
+    uint32_t p = sp & 0x1FFFFFFFu;
+    if (p >= 0x00800000u && (p & ~0x3FFu) != 0x1F800000u) fatal(0, "stack pointer %08x outside main RAM", (unsigned)sp);
 }
 
 void ramo_bad(uint32_t b, int32_t o)

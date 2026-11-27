@@ -29,6 +29,7 @@ from .mips import K_BRANCH, K_CALL, K_JALR, K_JR, K_JUMP, K_TRAP, Insn
 ALL = 0xFFFFFFFE
 CALLEE_SAVED = {16, 17, 18, 19, 20, 21, 22, 23, 28, 29, 30}
 CALLER_SAVED_MASK = sum(1 << n for n in list(range(1, 16)) + [24, 25])
+CALLEE_SAVED_MASK = sum(1 << n for n in (16, 17, 18, 19, 20, 21, 22, 23, 28, 29, 30))
 RETURN_MASK = (1 << 2) | (1 << 3) | (1 << 29) | (1 << 31)
 _SAVE_REGS = {16, 17, 18, 19, 20, 21, 22, 23, 30, 31}
 
@@ -165,8 +166,11 @@ class FuncFlow:
             self.nodes.append((end, "brtail", 0, 0, [], s))
         self.live = {n[0]: 0 for n in self.nodes}
 
-    def live_in(self, IN: dict[str, int]) -> int:
+    def live_in(self, IN: dict[str, int], CLOB: dict[str, int] | None = None) -> int:
         get = lambda s: ALL if s is None else IN.get(s, ALL)
+        # exact call semantics (NFS3: hand-written libgte routines return results in t0-t2 and expect a1 to survive
+        # a call): a call kills the registers the callee may write (CLOB), not all caller-saved ones
+        clob = lambda s: ALL if s is None or CLOB is None else CLOB.get(s, ALL)
         live = self.live
         changed = True
         while changed:
@@ -180,7 +184,8 @@ class FuncFlow:
                 elif kind == "brtail":
                     v = u | ((out | get(callee)) & ~d)
                 elif kind == "call":
-                    v = u | ((((out & ~(CALLER_SAVED_MASK | b(31))) | get(callee)) & ~b(31)) & ~(d & ~b(31)))
+                    kill = (clob(callee) & ~CALLEE_SAVED_MASK) | b(31)
+                    v = u | ((((out & ~kill) | get(callee)) & ~b(31)) & ~(d & ~b(31)))
                 elif kind == "condcall":
                     v = u | ((out | (get(callee) & ~b(31))) & ~(d & ~b(31)))
                 else:
@@ -191,30 +196,36 @@ class FuncFlow:
         return live[self.start] if self.start in live else 0
 
 
-def solve(flows: dict[str, FuncFlow], written: dict[str, int], max_iter: int = 100):
-    """Fixpoint of IN, CLOB and D over all functions. ``written``: registers each function assigns."""
-    IN = {n: 0 for n in flows}
-    CLOB = {n: 0 for n in flows}
-    D = {n: 0 for n in flows}
+def solve(flows: dict[str, FuncFlow], written: dict[str, int], max_iter: int = 200):
+    """IN, CLOB and D over all functions. ``written``: registers each function assigns.
+
+    CLOB is exact (no ABI assumption): every register a function or any function it calls may write (dynamic calls:
+    all). It is solved first (it does not depend on IN), then IN (registers read before written, calls killing their
+    CLOB) with CLOB fixed. D (registers a function may leave changed in c->r[]) = CLOB."""
+    CLOB = {n: written[n] for n in flows}
     get = lambda tab, s: ALL if s is None or s not in tab else tab[s]
     for _ in range(max_iter):
         changed = False
         for n, f in flows.items():
-            i = f.live_in(IN) & ALL
-            sites = f.callees + f.tails
-            cl = 0
-            for s in sites:
-                cl |= get(CLOB, s)
-            d = written[n] | cl
-            need = 0
-            for s in f.callees:
-                need |= get(IN, s)
-            for s in f.tails:
-                need |= get(IN, s) | RETURN_MASK
-            c = (written[n] & RETURN_MASK) | (d & need) | cl
-            if i != IN[n] or c != CLOB[n] or d != D[n]:
-                IN[n], CLOB[n], D[n] = i, c, d
+            c = written[n]
+            for s in f.callees + f.tails:
+                c |= get(CLOB, s)
+            c &= ALL
+            if c != CLOB[n]:
+                CLOB[n] = c
                 changed = True
         if not changed:
-            return IN, CLOB, D
-    raise RuntimeError("register flow did not converge")
+            break
+    else:
+        raise RuntimeError("register flow (CLOB) did not converge")
+    IN = {n: 0 for n in flows}
+    for _ in range(max_iter):
+        changed = False
+        for n, f in flows.items():
+            i = f.live_in(IN, CLOB) & ALL
+            if i != IN[n]:
+                IN[n] = i
+                changed = True
+        if not changed:
+            return IN, CLOB, dict(CLOB)
+    raise RuntimeError("register flow (IN) did not converge")
