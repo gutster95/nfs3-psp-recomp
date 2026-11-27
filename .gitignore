@@ -1,0 +1,34 @@
+# --- Copyrighted game data: NEVER commit ---
+ISO/
+*.bin
+*.BIN
+*.cue
+*.iso
+*.img
+*.zip
+extracted/
+extracted-*/
+input/
+build/
+generated/
+output/
+Images/
+tools/
+*.PAK
+# --- Build artefacts ---
+*.o
+*.a
+*.elf
+*.prx
+EBOOT.PBP
+PARAM.SFO
+__pycache__/
+*.pyc
+kcall.prx
+# --- OS / editor ---
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+CLAUDE.md
+.claude/
