@@ -1300,9 +1300,13 @@ static int clip_box(int *b)
     return b[0] <= b[2] && b[1] <= b[3];
 }
 
+int g_cur_gour;   /* the current polygon is gouraud shaded (sw8 diagnostics) */
+int g_sw8;   /* settings.txt sw8=1 (diagnostics): 8-bit textured primitives through the software rasterizer */
 static int needs_sw(int tex, int depth)
 {
-    return tex && (depth >= 2 || g_rs.tw_mask_x || g_rs.tw_mask_y);
+    extern int g_cur_gour;
+    int sw8 = g_sw8 == 1 || (g_sw8 == 2 && g_cur_gour) || (g_sw8 == 3 && !g_cur_gour);
+    return tex && (depth >= 2 || g_rs.tw_mask_x || g_rs.tw_mask_y || (sw8 && depth == 1));
 }
 
 static void mirror(int x, int y, int w, int h);
@@ -1357,6 +1361,7 @@ void ge_polygon(const uint32_t *w)
     uint32_t op = w[0] >> 24;
     int quad = op & 8, tex = (op & 4) != 0, gour = op & 0x10, semi = (op & 2) != 0, raw = op & 1;
     int n = quad ? 4 : 3, k = 0, n3d = 0, xyj[4];
+    g_cur_gour = gour != 0;
     GeVtx v[4];
     uint32_t col = w[k++] & 0xFFFFFF, clut = 0, page = 0;
     int box[4] = {4096, 4096, -4096, -4096};

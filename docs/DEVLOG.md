@@ -50,3 +50,17 @@
   Race screens) -> **race on Hometown with HUD**, pause menu. ~40k primitives/s in the race.
 - Known: road texture shows as a blue/purple checkerboard; the PSP stopped answering PSPLink after the address
   error (needs a power cycle).
+
+## 2026-11-27 - Reference runs (PCSX-Redux) - the "road checkerboard" is real
+- build/ref/*.lua (not committed: build/ is ignored; templates in docs below): same input as the port's
+  build/input-skip.txt (START 8 vsyncs every 300 from 600), screenshots (takeScreenShot) and VRAM dumps
+  (PCSX.GPU.getVRAM(): 1024x512x16 in the first 1 MB of a 2 MB slice). scripts/dev/redux-raw2png.py converts.
+- Reference timeline (USA): front end like the port; the original's race loading screens (car, track) take until
+  vsync ~4100 (port: ~3000 - the port loads faster), then an intro fly-over, then the countdown on the grid.
+- Suspected bug: blue/lavender checkerboard road in the port. Chased through VRAM compare (texture pages and CLUTs
+  identical to the original), a texture/CLUT cache check, GE sync experiments, scripts/dev/geseq.py (draw order
+  with E1/E2/E6 state of a geframe.bin). Result: the road quads at the start sample the start-zone checkerboard
+  texture (page 704,0, u 0x40-0x5F) - the original shows the same checkerboard on the grid (countdown frames). Not a
+  bug; the "correct" software-path screenshots were taken during the intro fly-over. Lesson: compare frames of the
+  same game moment (lap clock / camera), not the same vsync.
+- Kept: settings.txt sw8=1/2/3 (8-bit textured polygons, all/gouraud/flat, through the software rasterizer).
