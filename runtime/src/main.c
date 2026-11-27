@@ -20,15 +20,15 @@
 #include "me.h"
 #include <stdio.h>
 
-PSP_MODULE_INFO("GT2PSP", 0, 0, 1);
+PSP_MODULE_INFO("NFS3PSP", 0, 0, 1);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 PSP_MAIN_THREAD_STACK_SIZE_KB(4096);
 PSP_HEAP_SIZE_KB(-2048);
 
 static PsxCpu g_cpu;
 
-/* SCUS_944.88 sits at LBA 24 of the GT2 Rev 2 disc (see extracted/index.json); it is read from the pack. */
-#define EXE_LBA 24
+/* the EXE's LBA on the disc (game.h, profiles.py exe_lba); it is read from the pack */
+#define EXE_LBA GT2_EXE_LBA
 
 static int load_exe(void)
 {
@@ -179,7 +179,7 @@ int main(int argc, char **argv)
         ge_sync();
         me_gpu_start();
     }
-    if (!load_exe()) fatal(0, "cannot load the game from GT2.PAK (EBOOT directory)");
+    if (!load_exe()) fatal(0, "cannot load the game from " GT2_PAK_NAME " (EBOOT directory)");
 
     memset(&g_cpu, 0, sizeof g_cpu);
     g_cpu.r[29] = 0x801FFF00u;            /* SYSTEM.CNF STACK */

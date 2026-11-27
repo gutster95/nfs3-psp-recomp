@@ -12,7 +12,7 @@ int g_irq_enabled = 1;
 
 /* Events (OpenEvent/EnableEvent/DeliverEvent). Handles are 0xF1000000 + index. Callback-mode events (mode
  * 0x1000) call their function when delivered; GT2 uses them for the memory card results. */
-typedef struct { uint32_t cls, spec, mode, func; int open, enabled; } Event;
+typedef struct { uint32_t cls, spec, mode, func; int open, enabled, ready; } Event;   /* ready: mode 0x2000 delivered */
 #define MAX_EVENTS 32
 static Event g_events[MAX_EVENTS];
 static int g_nevents;
@@ -41,6 +41,7 @@ static uint32_t card_task(void)
 {
     static int ok = -1;
     uint32_t a = GT2_CARD_TASK;
+    if (!a) return 0;
     if (ok < 0) ok = mem_r32(a) == GT2_CARD_TASK_W0 && mem_r32(a + 4) == GT2_CARD_TASK_W1;
     return ok ? a : 0;
 }
@@ -51,6 +52,7 @@ static void deliver(PsxCpu *c, uint32_t cls, uint32_t spec)
         Event *e = &g_events[i];
         if (!e->open || e->cls != cls || e->spec != spec) continue;
         if (e->enabled && e->mode == 0x1000 && e->func) rt_callback(c, e->func);
+        else if (e->enabled && e->mode == 0x2000) e->ready = 1;   /* NFS3: libspu DMA completion (WaitEvent) */
     }
 }
 
@@ -65,6 +67,22 @@ void bios_poll_events(PsxCpu *c)
         deliver(c, p.cls, p.spec);
         if (g_card_fast && (g_card_fast >= 2 || !g_card_last_write) && p.cls == 0xF0000011u && card_task())
             rt_callback(c, card_task());
+    }
+}
+
+/* The BIOS's root counter interrupt handlers (nocash: RCnt events): a pending, enabled timer IRQ (I_STAT bits 4-6)
+ * delivers event class 0xF2000000 + n, spec 0x0002 (EvSpINT) and is acknowledged (ChangeClearRCnt default); a
+ * vblank (bit 0) delivers class 0xF2000003 without acknowledging it (libetc does). NFS3 counts its game ticks in
+ * an RCnt2 event callback. */
+static int g_rcnt_clear[4] = {1, 1, 1, 0};
+void bios_rcnt_events(PsxCpu *c)
+{
+    static const int bit[4] = {4, 5, 6, 0};
+    for (int n = 0; n < 4; n++) {
+        uint32_t m = 1u << bit[n];
+        if (!(g_i_stat & g_i_mask & m)) continue;
+        if (g_rcnt_clear[n]) g_i_stat &= ~m;
+        deliver(c, 0xF2000000u + (uint32_t)n, 0x0002u);
     }
 }
 
@@ -115,6 +133,8 @@ static void ps1_printf(PsxCpu *c, uint32_t fmt_addr, int first_arg)
     logf_("[ps1] %s", out);
 }
 
+static uint32_t g_rand_next = 1;   /* BIOS rand state */
+
 static void bios_a0(PsxCpu *c, uint32_t n)
 {
     uint32_t a0 = c->r[4], a1 = c->r[5], a2 = c->r[6];
@@ -129,6 +149,68 @@ static void bios_a0(PsxCpu *c, uint32_t n)
         c->r[2] = (uint32_t)r;
         return;
     }
+    /* NFS3 (nocash psx-spx BIOS function list): libc string/memory functions, heap, rand */
+    case 0x10: {                                                    /* atoi */
+        int32_t v = 0, neg = 0; uint32_t p = a0;
+        while (mem_r8(p) == ' ' || mem_r8(p) == '\t') p++;
+        if (mem_r8(p) == '-' || mem_r8(p) == '+') neg = mem_r8(p++) == '-';
+        while (mem_r8(p) >= '0' && mem_r8(p) <= '9') v = v * 10 + (mem_r8(p++) - '0');
+        c->r[2] = (uint32_t)(neg ? -v : v);
+        return;
+    }
+    case 0x15: {                                                    /* strcat(dst, src) */
+        uint32_t d = a0; while (mem_r8(d)) d++;
+        uint8_t ch; do { ch = mem_r8(a1++); mem_w8(d++, ch); } while (ch);
+        c->r[2] = a0; return;
+    }
+    case 0x17: {                                                    /* strcmp */
+        int r = 0;
+        for (uint32_t i = 0;; i++) {
+            int x = (int)mem_r8(a0 + i), y = (int)mem_r8(a1 + i);
+            if (x != y) { r = x - y; break; }
+            if (!x) break;
+        }
+        c->r[2] = (uint32_t)r;
+        return;
+    }
+    case 0x19: {                                                    /* strcpy(dst, src) */
+        uint32_t d = a0; uint8_t ch;
+        do { ch = mem_r8(a1++); mem_w8(d++, ch); } while (ch);
+        c->r[2] = a0; return;
+    }
+    case 0x1A: {                                                    /* strncpy(dst, src, n) */
+        uint32_t i = 0;
+        for (; i < a2; i++) { uint8_t ch = mem_r8(a1 + i); mem_w8(a0 + i, ch); if (!ch) break; }
+        for (; i < a2; i++) mem_w8(a0 + i, 0);
+        c->r[2] = a0; return;
+    }
+    case 0x1B: { uint32_t n = 0; while (mem_r8(a0 + n)) n++; c->r[2] = n; return; }   /* strlen */
+    case 0x1E: {                                                    /* strchr(s, ch) */
+        uint32_t p = a0;
+        for (;; p++) { uint8_t ch = mem_r8(p); if (ch == (uint8_t)a1) { c->r[2] = p; return; } if (!ch) break; }
+        c->r[2] = 0; return;
+    }
+    case 0x24: {                                                    /* strstr(s, sub) */
+        for (uint32_t p = a0;; p++) {
+            uint32_t i = 0;
+            while (mem_r8(a1 + i) && mem_r8(p + i) == mem_r8(a1 + i)) i++;
+            if (!mem_r8(a1 + i)) { c->r[2] = p; return; }
+            if (!mem_r8(p)) break;
+        }
+        c->r[2] = 0; return;
+    }
+    case 0x25: c->r[2] = (a0 >= 'a' && a0 <= 'z') ? a0 - 32 : a0; return;     /* toupper */
+    case 0x26: c->r[2] = (a0 >= 'A' && a0 <= 'Z') ? a0 + 32 : a0; return;     /* tolower */
+    case 0x2A: ram_copy(a0, a1, a2); c->r[2] = a0; return;          /* memcpy(dst, src, n) */
+    case 0x2B: for (uint32_t i = 0; i < a2; i++) mem_w8(a0 + i, (uint8_t)a1); c->r[2] = a0; return;  /* memset */
+    case 0x2E: {                                                    /* memchr(s, ch, n) */
+        for (uint32_t i = 0; i < a2; i++) if (mem_r8(a0 + i) == (uint8_t)a1) { c->r[2] = a0 + i; return; }
+        c->r[2] = 0; return;
+    }
+    case 0x2F: g_rand_next = g_rand_next * 0x41C64E6Du + 0x3039u; c->r[2] = (g_rand_next >> 16) & 0x7FFFu; return;
+    case 0x30: g_rand_next = a0; return;                            /* srand */
+    case 0x39: logf_("BIOS InitHeap(%08x, %x)\n", (unsigned)a0, (unsigned)a1); return;
+    case 0x71: logf_("BIOS _96_init\n"); return;                    /* CdInit (BIOS CD layer, unused by libcd) */
     case 0x27: ram_copy(a1, a0, a2); return;                         /* bcopy(src, dst, len) */
     case 0x28: for (uint32_t i = 0; i < a1; i++) mem_w8(a0 + i, 0); return;   /* bzero */
     case 0x3A: fatal(c, "BIOS _exit(%d)", (int)a0);
@@ -145,6 +227,7 @@ static void bios_a0(PsxCpu *c, uint32_t n)
 static void bios_b0(PsxCpu *c, uint32_t n)
 {
     uint32_t a0 = c->r[4], a1 = c->r[5], a2 = c->r[6], a3 = c->r[7];
+    if (cardfs_call(c, n)) return;                                  /* card files (cardfs.c) */
     switch (n) {
     case 0x07: {                                                    /* DeliverEvent(class, spec) */
         PsxCpu saved = *c;
@@ -158,7 +241,7 @@ static void bios_b0(PsxCpu *c, uint32_t n)
         while (i < g_nevents && g_events[i].open) i++;
         if (i >= MAX_EVENTS) { c->r[2] = 0xFFFFFFFFu; return; }
         if (i == g_nevents) g_nevents++;
-        g_events[i] = (Event){a0, a1, a2, a3, 1, 0};
+        g_events[i] = (Event){a0, a1, a2, a3, 1, 0, 0};
         c->r[2] = 0xF1000000u + (uint32_t)i;
         return;
     }
@@ -166,6 +249,23 @@ static void bios_b0(PsxCpu *c, uint32_t n)
         if ((a0 & 0xFFFF) < MAX_EVENTS) g_events[a0 & 0xFFFF].open = 0;
         c->r[2] = 1;
         return;
+    case 0x0A: {                                                    /* WaitEvent(ev): until delivered (mode 0x2000) */
+        Event *e = (a0 & 0xFFFF) < MAX_EVENTS ? &g_events[a0 & 0xFFFF] : 0;
+        if (!e || !e->open || !e->enabled) { c->r[2] = 0; return; }
+        uint64_t until = now_us() + 2000000;
+        while (!e->ready && now_us() < until) rt_poll(c);   /* interrupts deliver it (DMA completion handlers) */
+        if (!e->ready) logf_("BIOS WaitEvent(%08x class %08x spec %x): timeout\n", (unsigned)a0, (unsigned)e->cls,
+                             (unsigned)e->spec);
+        e->ready = 0;
+        c->r[2] = 1;
+        return;
+    }
+    case 0x0B: {                                                    /* TestEvent(ev) */
+        Event *e = (a0 & 0xFFFF) < MAX_EVENTS ? &g_events[a0 & 0xFFFF] : 0;
+        if (e && e->ready) { e->ready = 0; c->r[2] = 1; return; }
+        c->r[2] = 0;
+        return;
+    }
     case 0x0C:                                                      /* EnableEvent */
         if ((a0 & 0xFFFF) < MAX_EVENTS) g_events[a0 & 0xFFFF].enabled = 1;
         c->r[2] = 1;
@@ -182,6 +282,13 @@ static void bios_b0(PsxCpu *c, uint32_t n)
     case 0x19:                                                      /* HookEntryInt */
         if (g_hook_entry_int != a0) logf_("BIOS HookEntryInt(%08x)\n", (unsigned)a0);
         g_hook_entry_int = a0;
+        return;
+    case 0x38:                                                      /* exit-like: (1, file, line) on asserts */
+        {
+            char f[64];
+            ram_string(a1, f, sizeof f);
+            logf_("BIOS B0:38(%d, %s, %d) ra=%08x\n", (int)a0, f, (int)a2, (unsigned)c->r[31]);
+        }
         return;
     case 0x3F: {                                                    /* puts */
         char s[256];
@@ -235,7 +342,9 @@ static void bios_c0(PsxCpu *c, uint32_t n)
             }
         }
         return;
-    case 0x0A: c->r[2] = 1; return;                                 /* ChangeClearRCnt */
+    case 0x0A:                                                      /* ChangeClearRCnt(t, flag): old flag */
+        if (a0 < 4) { c->r[2] = (uint32_t)g_rcnt_clear[a0]; g_rcnt_clear[a0] = (int)a1; } else c->r[2] = 0;
+        return;
     }
     fatal(c, "unimplemented BIOS C0:%02X (ra=%08x)", (unsigned)n, (unsigned)c->r[31]);
 }

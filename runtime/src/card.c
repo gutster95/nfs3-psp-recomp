@@ -133,6 +133,8 @@ void card_tick(void)
     savedata_tick(g_img);
 }
 
+uint8_t *card_image(void) { return g_img; }
+
 static int slot1(uint32_t port) { return (port & 0x30) == 0 && g_present; }
 
 static int g_log_ops = 64;   /* log the first card operations */

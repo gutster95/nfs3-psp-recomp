@@ -73,7 +73,11 @@ static int module_of(uint32_t addr)
 
 RecompFunc lookup(uint32_t addr)
 {
-    return find_in(module_of(addr), (addr & 0x1FFFFFFFu) | 0x80000000u);
+    uint32_t a = (addr & 0x1FFFFFFFu) | 0x80000000u;
+    RecompFunc f = find_in(module_of(addr), a);
+    /* NFS3: the boot stub at 0x80010000 stays below FRONT.BIN (loaded at 0x80010008) */
+    if (!f && g_cur_overlay >= 0 && a < OVL_LO + 8) f = find_in(1, a);
+    return f;
 }
 
 static void dispatch(PsxCpu *c, uint32_t addr, const char *what)
@@ -169,9 +173,14 @@ void run_program(PsxCpu *c)
 uint32_t g_overlay_loads;   /* bumped by every overlay load (gpu.c race work statistics) */
 static void overlay_load(PsxCpu *c, void (*impl)(PsxCpu *c))
 {
+#ifdef GT2_OVL_FIXED
+    int n = GT2_OVL_FIXED;                  /* NFS3: the loader takes no number (FRONT.BIN) */
+    logf_("overlay load %d at vblank %u\n", n, (unsigned)g_vblank_count);
+#else
     int n = (int)c->r[4];
     logf_("overlay load %d (entry %08x) at vblank %u\n", n, (unsigned)mem_r32(G_->ovl_table + 4 * n),
           (unsigned)g_vblank_count);
+#endif
     impl(c);
     g_cur_overlay = n;
     g_overlay_loads++;
@@ -202,6 +211,7 @@ static jmp_buf g_irq_jb;
  * HookEntryInt hook. ReturnFromException anywhere inside ends the whole interrupt (longjmp to g_irq_jb). */
 static uint32_t g_n_polls, g_n_irqs;
 
+extern void bios_rcnt_events(PsxCpu *c);
 static void call_irq_handlers(PsxCpu *c)
 {
     static PsxCpu saved;
@@ -209,6 +219,7 @@ static void call_irq_handlers(PsxCpu *c)
     saved = *c;
     g_in_irq = 1;
     if (setjmp(g_irq_jb) == 0) {
+        bios_rcnt_events(c);                     /* BIOS root counter handlers (events, timer ack) */
         for (int prio = 0; prio < 4; prio++) {
             uint32_t e = g_irq_chain[prio];
             int guard = 0;
@@ -325,6 +336,18 @@ void rt_poll(PsxCpu *c)
               (unsigned)g_i_stat, (unsigned)g_i_mask, g_irq_enabled, (unsigned)c->cop0[12],
               (unsigned)g_trace[(g_trace_pos - 4) & (TRACE_SIZE - 1)], (unsigned)g_trace[(g_trace_pos - 3) & (TRACE_SIZE - 1)],
               (unsigned)g_trace[(g_trace_pos - 2) & (TRACE_SIZE - 1)], (unsigned)g_trace[(g_trace_pos - 1) & (TRACE_SIZE - 1)]);
+        if (g_trace_pos) {   /* the last distinct functions (newest first): finds the caller of a wait loop */
+            uint32_t seen[16]; int ns = 0;
+            for (uint32_t k = 1; k <= TRACE_SIZE && ns < 16; k++) {
+                uint32_t f = g_trace[(g_trace_pos - k) & (TRACE_SIZE - 1)];
+                int dup = 0;
+                for (int j = 0; j < ns; j++) dup |= seen[j] == f;
+                if (!dup) seen[ns++] = f;
+            }
+            char line[200]; int o = 0;
+            for (int j = 0; j < ns; j++) o += snprintf(line + o, sizeof line - o, " %08x", (unsigned)seen[j]);
+            logf_("trace distinct:%s\n", line);
+        }
     }
 #ifdef GT2_POLL_FN
     /* profiling: where the time inside rt_poll goes (cd, ME service, vblank device work, IRQ handlers, events) */
@@ -353,6 +376,10 @@ void rt_poll(PsxCpu *c)
         if (g_vblank_sync_us && !GT2_PAL) g_next_vblank = g_vblank_sync_us + GT2_VBLANK_US - 1200;
     }
     PT_(2);
+    {
+        extern void io_timers_tick(uint64_t t);
+        io_timers_tick(t);
+    }
     if (!g_in_irq && g_irq_enabled && (c->cop0[12] & 0x401) == 0x401 && (g_i_stat & g_i_mask))
         call_irq_handlers(c);
     PT_(3);

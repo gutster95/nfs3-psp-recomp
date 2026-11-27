@@ -622,6 +622,15 @@ class Translator:
                 self.stats.dyn_calls += 1
                 out.append(f"    {{ uint32_t j_ = {R(ins.rs)}; {dss} c->r[{ins.rd}] = 0x{pc + 8:08x}u; "
                            f"rt_call(c, j_); }}")
+            if pc + 4 in targets:
+                # a branch target on this delay slot (hand-written loops, e.g. libc memset: `bgez a1, L; addiu
+                # a0, 1` with L = the delay slot): reached by a jump, the slot runs as a normal instruction and
+                # execution continues after it; the path through the transfer above skips it
+                dsn = self.simple(ds) if not ds.has_delay_slot else ""
+                out.append(f"    goto N_{pc + 8:08x};")
+                out.append(f"L_{pc + 4:08x}:;")
+                out.append(f"    {dsn}")
+                out.append(f"N_{pc + 8:08x}:;")
             pc += 8
         if falls_through:
             out.append(f"    {self.tail(m.name, end)}")
@@ -828,7 +837,9 @@ def game_header() -> str:
         f"#define GT2_INTERVAL 0x{p.interval:06X}u",
         f"#define GT2_PAL {1 if p.pal else 0}",
         # European and Japanese builds already have gas / brake on X / square: no race_buttons remap there
-        f"#define GT2_RACE_BUTTONS {0 if p.pal or p.name.startswith('jp') else 1}",
+        "#define GT2_RACE_BUTTONS 0   /* GT2's race button remap: not for NFS3 */",
+        f"#define GT2_EXE_LBA {p.exe_lba}",
+        '#define GT2_PAK_NAME "NFS3.PAK"',
         f"#define GT2_VBLANK_US {20000 if p.pal else 16683}   /* {'PAL 50' if p.pal else 'NTSC 59.94'} Hz */",
         f"#define GT2_HBLANK_US {64 if p.pal else 63}   /* timer 1 hblank clock: {'15625' if p.pal else '15734'} Hz */",
         f'#define GT2_SAVE_GAME "{ed.save_game}"',

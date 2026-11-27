@@ -393,6 +393,36 @@ static uint32_t timer_count(int t)
     return v & 0xFFFF;
 }
 
+/* Timer interrupts (NFS3: SetRCnt(RCntCNT2, target, RCntMdINTR) drives the game's tick counter through the BIOS
+ * root counter event). A timer with "IRQ at target" (mode bit 4) and a target raises its I_STAT bit (4 + t) once per
+ * period (target + 1 clocks), computed from the real clock at every poll; a mode or target change restarts it. */
+void io_timers_tick(uint64_t t)
+{
+    static uint32_t seen_mode[3], seen_target[3];
+    static uint64_t next[3], period[3];
+    for (int n = 0; n < 3; n++) {
+        uint32_t mode = IO32(0x1104 + n * 0x10), target = IO32(0x1108 + n * 0x10) & 0xFFFF;
+        if (mode != seen_mode[n] || target != seen_target[n]) {
+            seen_mode[n] = mode; seen_target[n] = target;
+            period[n] = 0;
+            if ((mode & 0x10) && target) {
+                double hz = (n == 1 && (mode & 0x100)) ? 1e6 / GT2_HBLANK_US
+                          : (n == 2 && (mode & 0x200)) ? 33868800.0 / 8 : 33868800.0;
+                period[n] = (uint64_t)((target + 1) * 1e6 / hz);
+                if (!period[n]) period[n] = 1;
+                next[n] = t + period[n];
+                logf_("timer %d: mode %04x target %u -> IRQ every %u us\n", n, (unsigned)mode, (unsigned)target,
+                      (unsigned)period[n]);
+            }
+        }
+        if (period[n] && t >= next[n]) {
+            raise_irq(4 + n);
+            next[n] += period[n];
+            if (t >= next[n]) next[n] = t + period[n];   /* fell behind (long poll gap): no burst */
+        }
+    }
+}
+
 /* ---- register access ---------------------------------------------------------------------------------- */
 
 /* The BIOS ROM's kanji font (Japanese GT2 draws its texts with it): there is no ROM here, KANJI.BIN next to the
@@ -483,6 +513,19 @@ static void io_write(uint32_t a, uint32_t v, int size)
     case 0x1814: if (g_me_active) me_post_gp1(v); else gpu_gp1(v); return;
     case 0x10F4: {                                 /* DICR: writing 1 to flag bits clears them */
         uint32_t d = IO32(0x10F4);
+        if (size < 4) {   /* NFS3's libapi sets the channel enables with `sb` to 0x1F8010F6: merge into the word
+                           * (bytes not written keep their bits; their flag bits are not acknowledged) */
+            uint32_t sh = (off & 3) * 8, m = (size == 1 ? 0xFFu : 0xFFFFu) << sh;
+            v = ((d & 0x00FFFFFFu) & ~m) | ((v << sh) & m);
+        }
+        {   /* bring-up diagnostics: who changes the channel enables */
+            static int n;
+            if (n < 40 && ((d ^ v) & 0x00FF0000u)) {
+                n++;
+                logf_("DICR write %08x (was %08x) size %d, last fn %08x\n", (unsigned)v, (unsigned)d, size,
+                      (unsigned)g_trace[(g_trace_pos - 1) & (TRACE_SIZE - 1)]);
+            }
+        }
         d = (d & 0x7F000000u & ~(v & 0x7F000000u)) | (v & 0x00FFFFFFu);
         if ((d & 0x00800000u) && (d & 0x7F000000u)) d |= 0x80000000u;
         IO32(0x10F4) = d;

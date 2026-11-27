@@ -103,6 +103,9 @@ class FuncFlow:
         self.tails: list[str | None] = []
         pc = start
         inside = lambda t: start <= t < end
+        # branch targets inside the function (a target on a delay slot gets its own node, see below)
+        tgts = {i.target for i in insns.values()
+                if i.kind in (K_BRANCH, K_JUMP) and i.target is not None and inside(i.target)}
         while pc < end:
             ins = insns[pc]
             xu = extra_use.get(pc, 0)
@@ -153,6 +156,8 @@ class FuncFlow:
             elif k == K_JALR:
                 self.callees.append(None)
                 self.nodes.append((pc, "dyn", ALL, 0, [], None))
+            if pc + 4 in tgts:   # jumped-to delay slot: runs as a normal instruction, then pc + 8 (recomp.py)
+                self.nodes.append((pc + 4, "seq", du | xu, dd, [nxt], None))
             pc += 8
         if falls_through:
             s = resolve(end)

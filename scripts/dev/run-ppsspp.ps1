@@ -1,16 +1,18 @@
-# Stage the EBOOT + converted game data into PPSSPP's portable memstick, run for N seconds, screenshot, show log.
-# Needs build\gt2psp\EBOOT.PBP (scripts/build.sh) and build\GT2.PAK (python -m gt2psp pack <cue>).
+# Stage the EBOOT + data pack into PPSSPP's portable memstick, run for N seconds, show the log.
+# PPSSPP: tools\ppsspp (or the GT2 project's copy). Needs build\nfs3\EBOOT.PBP and build\NFS3.PAK.
 param([int]$Seconds = 15, [string]$Shot = "")
 $proj = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$g = Join-Path $proj "tools\ppsspp\memstick\PSP\GAME\GT2PSP"
+$pp = Join-Path $proj "tools\ppsspp"
+if (-not (Test-Path $pp)) { $pp = Join-Path (Split-Path -Parent $proj) "GT2 Port\tools\ppsspp" }
+$g = Join-Path $pp "memstick\PSP\GAME\NFS3PSP"
 New-Item -ItemType Directory -Force $g | Out-Null
-Copy-Item (Join-Path $proj "build\gt2psp\EBOOT.PBP") $g
-Remove-Item "$g\SCUS_944.88" -ErrorAction SilentlyContinue
-if (-not (Test-Path "$g\GT2.PAK")) {
-    New-Item -ItemType HardLink -Path "$g\GT2.PAK" -Target (Join-Path $proj "build\GT2.PAK") | Out-Null
+Copy-Item (Join-Path $proj "build\nfs3\EBOOT.PBP") $g
+if (-not (Test-Path "$g\NFS3.PAK")) {
+    New-Item -ItemType HardLink -Path "$g\NFS3.PAK" -Target (Join-Path $proj "build\NFS3.PAK") | Out-Null
 }
-Remove-Item "$g\gt2log.txt" -ErrorAction SilentlyContinue
-$p = Start-Process (Join-Path $proj "tools\ppsspp\PPSSPPWindows64.exe") -ArgumentList "`"$g\EBOOT.PBP`"" -PassThru
+if (Test-Path (Join-Path $proj "build\settings.txt")) { Copy-Item (Join-Path $proj "build\settings.txt") $g }
+Remove-Item "$g\nfs3log.txt" -ErrorAction SilentlyContinue
+$p = Start-Process (Join-Path $pp "PPSSPPWindows64.exe") -ArgumentList "`"$g\EBOOT.PBP`"" -PassThru
 Start-Sleep $Seconds
 if ($Shot) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -22,4 +24,4 @@ if ($Shot) {
 }
 Stop-Process $p -ErrorAction SilentlyContinue
 Start-Sleep 1
-Get-Content "$g\gt2log.txt"
+Get-Content "$g\nfs3log.txt"

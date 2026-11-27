@@ -54,6 +54,7 @@ class Profile:
     ovl_hi: int = 0x800472D8
     ovl_fixed: int = 0
     entry: int = 0
+    exe_lba: int = 0          # LBA of the EXE on the disc (main.c loads it from the data pack)
 
     def __post_init__(self) -> None:
         self.kind = self.kind or self.name
@@ -64,7 +65,7 @@ US = Profile(
     # boot: the 2-instruction stub `jr ra; li v0, 0` the EXE keeps at 0x80010000 (FRONT.BIN loads at 0x80010008)
     boot_text=(0x80010000, 0x80010008), resident_text=(0x800496D8, 0x800F3F18),
     overlay_entry_table=0, setjmp=0x800CCC54, longjmp=0xFFFFFFFC,   # setjmp: BIOS A0:13 stub (libapi intr.c only)
-    ovl_loader=0x8008B278, ovl_jump=None, entry=0x800C6CA8,
+    ovl_loader=0x8008B278, ovl_jump=None, entry=0x800C6CA8, exe_lba=170,
     game_patches=False, memprof=False,
 )
 

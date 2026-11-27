@@ -1,4 +1,4 @@
-/* Logging to <basedir>/gt2log.txt and fatal error screen. */
+/* Logging to <basedir>/nfs3log.txt and fatal error screen. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,7 +65,7 @@ static int log_thread(SceSize args, void *argp)
 void log_init(const char *dir)
 {
     strncpy(g_basedir, dir, sizeof g_basedir - 1);
-    snprintf(g_log_path, sizeof g_log_path, "%sgt2log.txt", g_basedir);
+    snprintf(g_log_path, sizeof g_log_path, "%snfs3log.txt", g_basedir);
     g_log_fd = sceIoOpen(g_log_path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     g_log_sema = sceKernelCreateSema("log", 0, 1, 1, 0);
     g_log_wake = sceKernelCreateSema("logwake", 0, 0, 1, 0);
@@ -150,7 +150,7 @@ void fatal(PsxCpu *c, const char *fmt, ...)
     dump_trace();
     log_close();
     pspDebugScreenInit();
-    pspDebugScreenPrintf("GT2 runtime: FATAL\n%s\n\nsee gt2log.txt\n", msg);
+    pspDebugScreenPrintf("NFS3 runtime: FATAL\n%s\n\nsee nfs3log.txt\n", msg);
     sceKernelDelayThread(10 * 1000 * 1000);
     sceKernelExitGame();
     for (;;) sceKernelDelayThread(1000000);

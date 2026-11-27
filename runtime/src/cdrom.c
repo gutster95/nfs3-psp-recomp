@@ -12,6 +12,17 @@
 #include <pspthreadman.h>
 #include "rt.h"
 #include "cdrom.h"
+#include "game.h"
+int rt_in_irq(void);
+/* bring-up diagnostics: ring of the last CD events (C cmd, I int delivered, A ack, R request reg, D dma words) */
+static struct { char k; uint32_t v, pos; uint8_t irq; } g_ev[64];
+static uint32_t g_evn;
+#define EV(k_, v_) (g_ev[g_evn & 63].k = (k_), g_ev[g_evn & 63].v = (v_), g_ev[g_evn & 63].pos = g_pos, g_ev[g_evn & 63].irq = (uint8_t)rt_in_irq(), g_evn++)
+static void ev_dump(void)
+{
+    for (uint32_t i = g_evn > 64 ? g_evn - 64 : 0; i < g_evn; i++)
+        logf_("  cd ev %c %x pos %u irq %d\n", g_ev[i & 63].k, (unsigned)g_ev[i & 63].v, (unsigned)g_ev[i & 63].pos, g_ev[i & 63].irq);
+}
 #include "spu.h"
 
 #define SECTOR_RAW 2352
@@ -101,7 +112,7 @@ void cdrom_init(void)
     char path[320];
     snprintf(path, sizeof path, "%spakpath.txt", g_basedir);
     FILE *pf = fopen(path, "r");          /* tests through PSPLink: read the pack from the memory stick, not USB */
-    if (!pf || !fgets(path, sizeof path, pf)) snprintf(path, sizeof path, "%s%s", g_basedir, g_game == GAME_ARC ? "GT2A.PAK" : "GT2.PAK");
+    if (!pf || !fgets(path, sizeof path, pf)) snprintf(path, sizeof path, "%s%s", g_basedir, GT2_PAK_NAME);
     if (pf) fclose(pf);
     path[strcspn(path, "\r\n")] = 0;
     if (g_game == GAME_ARC) {                 /* pakpath.txt names GT2.PAK: the Arcade pack lies next to it */
@@ -281,6 +292,7 @@ static void stop_reading(void)
 
 static void command(uint8_t cmd)
 {
+    EV('C', cmd);
     const uint64_t ACK = (uint64_t)g_cd_ack_us;   /* us until INT3 */
     g_ld_cmd[cmd & 31]++;
     switch (cmd) {
@@ -432,6 +444,7 @@ static void deliver_at(uint64_t t)
         g_nresp = 1;
         g_resp_pos = 0;
         g_int_flag = (g_int_flag & ~7) | 1;
+        EV('I', 1);
         update_irq();
     }
 }
@@ -475,9 +488,22 @@ void cdrom_write(uint32_t reg, uint32_t v)
     case 2 * 4 + 0: if (g_nparams < 16) g_params[g_nparams++] = (uint8_t)v; break;
     case 2 * 4 + 1: g_int_enable = v & 0x1F; break;
     case 3 * 4 + 0:                                     /* request register */
+        EV('R', v);
         /* BFRD: 1 = load the buffered sector into the data FIFO (only if the FIFO is empty), 0 = clear FIFO */
         if (v & 0x80) {
-            if (g_data_ready && g_data_pos >= g_data_len) {
+            {   /* bring-up diagnostics: a request that finds no sector (the game would wait for DRQ forever) */
+                static int n;
+                if (!g_data_ready && !g_buf_len && g_data_pos >= g_data_len && n < 30) {
+                    n++;
+                    logf_("cd: BFRD without a buffered sector: mode %02x int %x reading %d pos %u consumed %d in_irq %d\n",
+                          (unsigned)g_mode, (unsigned)g_int_flag, g_reading, (unsigned)g_pos, g_consumed, rt_in_irq());
+                    if (n == 1) ev_dump();
+                }
+            }
+            /* the sector buffer stays loadable until the next sector replaces it: NFS3's movie streaming reads a
+             * sector's header, resets the FIFO (BFRD 0) and requests the sector again from its start (as on the
+             * real drive / DuckStation; GT2 only ever loaded a sector once) */
+            if ((g_data_ready || g_buf_len) && g_data_pos >= g_data_len) {
                 memcpy(g_data, g_buf, g_buf_len);
                 g_data_len = g_buf_len;
                 g_data_pos = 0;
@@ -490,6 +516,7 @@ void cdrom_write(uint32_t reg, uint32_t v)
         }
         break;
     case 3 * 4 + 1:                                     /* interrupt flag acknowledge */
+        EV('A', v);
         g_int_flag &= ~(v & 0x1F);
         if (v & 0x40) g_nparams = 0;
         if ((g_int_flag & 7) == 0) { g_nresp = 0; g_resp_pos = 0; }
@@ -501,6 +528,7 @@ void cdrom_write(uint32_t reg, uint32_t v)
 
 void cdrom_dma(uint32_t madr, uint32_t words)
 {
+    EV('D', words);
     for (uint32_t i = 0; i < words * 4; i++) {
         uint8_t b = g_data_pos < g_data_len ? g_data[g_data_pos++] : 0;
         g_ram[(madr + i) & (PSX_RAM_SIZE - 1)] = b;
