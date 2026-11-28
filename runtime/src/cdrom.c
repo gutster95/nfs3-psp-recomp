@@ -122,7 +122,7 @@ void cdrom_init(void)
     g_cache = memalign(64, 2 * CACHE_SIZE);
     g_pak = sceIoOpen(path, PSP_O_RDONLY, 0);
     struct { char magic[8]; uint32_t nruns, total; } h;
-    if (g_pak < 0 || sceIoRead(g_pak, &h, sizeof h) != sizeof h || memcmp(h.magic, "NFS3PAK1", 8) || h.nruns > 4096) {
+    if (g_pak < 0 || sceIoRead(g_pak, &h, sizeof h) != sizeof h || (memcmp(h.magic, "NFS3PAK1", 8) && memcmp(h.magic, "GT2PAK1", 8)) || h.nruns > 4096) {   /* GT2PAK1: packs made before 2026-11-28 */
         logf_("no data pack (%s)\n", path);
         if (g_pak >= 0) sceIoClose(g_pak);
         g_pak = -1;

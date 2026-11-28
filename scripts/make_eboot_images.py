@@ -2,8 +2,10 @@
 save data icon runtime/src/save_icon.h (144x80 PNG as a C array).
 
 Own artwork (no game assets): night-blue background, speed streaks, a red/blue police light bar and the port's name
-in a bold system font. With the user's own pictures in Images/ (not in git: icon.png, background.png/.jpg/.webp)
-those are used for ICON0/PIC1 instead.
+in a bold system font. With the user's own pictures in Pics/ or Images/ (not in git: pic0.png or icon.png for the
+icon, background.* for PIC1) those are used for ICON0/PIC1 instead; a portrait background (cover art) is placed
+sharp on the right over a blurred, enlarged copy of itself. The save icon always uses the own artwork (it is
+compiled into the EBOOT and committed).
 Run: python scripts/make_eboot_images.py   (scripts/build.sh picks build/ICON0.PNG and build/PIC1.PNG up)
 """
 from __future__ import annotations
@@ -103,6 +105,16 @@ def fit_icon(src: Path, size=(144, 80)) -> Image.Image:
 
 def cover(src: Path, size=(480, 272)) -> Image.Image:
     im = Image.open(src).convert("RGB")
+    if im.width / im.height < 1.2:                     # portrait / square: sharp copy over a blurred fill
+        k = max(size[0] / im.width, size[1] / im.height)
+        bg = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        x, y = (bg.width - size[0]) // 2, (bg.height - size[1]) // 2
+        bg = bg.crop((x, y, x + size[0], y + size[1])).filter(ImageFilter.GaussianBlur(12))
+        bg = Image.eval(bg, lambda v: v * 55 // 100)     # darker, so the sharp picture stands out
+        h = size[1]
+        fg = im.resize((round(im.width * h / im.height), h), Image.LANCZOS)
+        bg.paste(fg, (size[0] - fg.width - 24, 0))
+        return bg
     k = max(size[0] / im.width, size[1] / im.height)
     im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
     x, y = (im.width - size[0]) // 2, (im.height - size[1]) // 2
@@ -124,10 +136,12 @@ def save_icon_header(icon: Image.Image) -> None:
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     own = make_icon()
-    user_icon = PROJ / "Images" / "icon.png"
-    (fit_icon(user_icon) if user_icon.exists() else own).save(OUT / "ICON0.PNG")
-    bg = next((p for p in (PROJ / "Images").glob("background.*")), None) if (PROJ / "Images").exists() else None
+    dirs = [d for d in (PROJ / "Pics", PROJ / "Images") if d.is_dir()]
+    user_icon = next((d / n for d in dirs for n in ("pic0.png", "icon.png") if (d / n).exists()), None)
+    bg = next((p for d in dirs for p in sorted(d.glob("background.*"))), None)
+    (fit_icon(user_icon) if user_icon else own).save(OUT / "ICON0.PNG")
     (cover(bg) if bg else make_pic()).save(OUT / "PIC1.PNG")
+    print("icon:", user_icon or "own artwork", "| background:", bg or "own artwork")
     save_icon_header(own)          # always the own artwork: it is compiled into the EBOOT
     print("build/ICON0.PNG, build/PIC1.PNG, runtime/src/save_icon.h")
 
