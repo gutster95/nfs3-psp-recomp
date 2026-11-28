@@ -241,3 +241,11 @@
   race ~40 -> ~42 fps average (hi-res 4:3, gas script).
 - Profile-guided build (scripts/dev/pgo.sh, profile run with build/input-race.txt, autoexit writes the counters to
   host0:/pgo): race 37-61, average ~46 (+10%). The EBOOT on the memory stick is this PGO build.
+- Where the race frame goes (bench_stage=N in settings.txt cuts the primitive path, PSP, gas script, non-PGO):
+  decode only (stage 2/3) ~64 fps (the game alone would run at its 60 fps cap), texture setup without GE commands
+  (9) ~62, + texture GE commands (10) ~57, + bind/scissor/touch (16) ~51, + vertex mapping (17) ~49, + draw
+  commands (18) ~45, full ~42-44. GE sync waits only ~5 ms per 2 s: the CPU side is the limit, not the GE.
+- Texture memo hits only ~25% in races (NFS3 sorts by depth, textures alternate). The texture GE commands are raw
+  cmd() writes now (CLUT load, mode only on format changes, image + flush) instead of pspgu calls: ~44 -> ~47.
+  Skipping the texture cache flush gave ~49 but showed other textures' texels (HUD icons) - the GE needs it.
+- No effect: vertex arena in RAM instead of eDRAM, sceGuDrawArray every 8/32/128 draws, runtime -O3 (slower).

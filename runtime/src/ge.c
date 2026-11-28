@@ -214,8 +214,10 @@ static void touch(int x0, int y0, int x1, int y1, int by_ge)   /* inclusive */
     for (int py = y0 >> 8; py <= y1 >> 8; py++) g_page_dirty |= cols << (py * 16);
     for (int by = y0 >> 5; by <= y1 >> 5; by++) g_blk_dirty[by] |= (uint16_t)cols;
     if (!by_ge) return;
-    for (int by = y0 >> 5; by <= y1 >> 5; by++) g_ge_drawn[by] |= (uint16_t)cols;   /* VRAM shadow stale (ME) */
-    g_ge_drawn_any = 1;
+    if (g_vshadow) {                                  /* VRAM shadow stale (ME only) */
+        for (int by = y0 >> 5; by <= y1 >> 5; by++) g_ge_drawn[by] |= (uint16_t)cols;
+        g_ge_drawn_any = 1;
+    }
     for (int py = y0 >> 8; py <= y1 >> 8; py++)
         for (int px = x0 >> 6; px <= x1 >> 6; px++) {
             int pg = py * 16 + px;
@@ -805,7 +807,12 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
     if (g_bench_stage == 8) return;
     const uint8_t *buf = tex_page(depth, (page & 15) * 64, ((page >> 4) & 1) * 256);
     if (g_bench_stage == 9) return;
-    if (S.clut != cl) { sceGuClutLoad(depth ? 32 : 2, cl); S.clut = cl; }
+    if (S.clut != cl) {   /* sceGuClutLoad as raw commands */
+        cmd(0xB0, (uint32_t)(uintptr_t)cl & 0xFFFFFF);
+        cmd(0xB1, ((uint32_t)(uintptr_t)cl >> 8) & 0xF0000);
+        cmd(0xC4, depth ? 32 : 2);
+        S.clut = cl;
+    }
     int lw = 8, lh = 8, off = 0;
     if ((g_rs.tw_mask_x || g_rs.tw_mask_y) && tw_geom(depth, &lw, &lh, &off)) {
         g_tw_ge++;
@@ -814,8 +821,18 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
      * setup_texture misses and the next unwindowed primitive sets the full page again) */
     int psm = depth | ((8 - lw) << 2) | ((8 - lh) << 6);
     if (S.tex_ptr != (uintptr_t)(buf + off) || S.tex_psm != psm) {
-        sceGuTexMode(depth ? GU_PSM_T8 : GU_PSM_T4, 0, 0, 0);
-        sceGuTexImage(0, 1 << lw, 1 << lh, 256, buf + off);
+        /* sceGuTexMode + sceGuTexImage as raw commands (the race changes textures for ~75% of the primitives,
+         * NFS3 sorts by depth, not by texture); the mode only when the format changes */
+        uint32_t tp = (uint32_t)(uintptr_t)(buf + off);
+        if ((S.tex_psm & 3) != depth || S.tex_psm < 0) {
+            cmd(0xC2, 0);                                  /* mode: no mipmaps, no swizzle */
+            cmd(0xC3, depth ? GU_PSM_T8 : GU_PSM_T4);
+        }
+        cmd(0xA0, tp & 0xFFFFFF);
+        cmd(0xA8, ((tp >> 8) & 0xF0000) | 256);
+        cmd(0xB8, ((uint32_t)lh << 8) | (uint32_t)lw);
+        cmd(0xCB, 0);                                      /* texture cache flush: needed (without it textures
+                                                            * showed other textures' texels - HUD icons, road) */
         S.tex_ptr = (uintptr_t)(buf + off);
         S.tex_psm = psm;
     }
@@ -1122,9 +1139,10 @@ static void frame_to_1x(int k)
 /* Draw call without pspgu's sceGuDrawArray, which calls the kernel (sceGeListUpdateStallAddr) every time. The
  * commands go straight into the list; every 32nd draw goes through sceGuDrawArray so the GE keeps running. */
 
+int g_draw_kick = 32;   /* settings.txt draw_kick: every n-th draw goes through sceGuDrawArray (stall address) */
 static void draw_array(int prim, int vtype, int n, const void *v)
 {
-    if (++g_draws >= 32) {
+    if (++g_draws >= g_draw_kick) {
         g_draws = 0;
         g_last_vtype = vtype;
         sceGuDrawArray(prim, vtype, n, 0, v);
@@ -1183,6 +1201,7 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
         bind(f->buf);
         if (is3d_any) f->n3d_cur++;
         hires_scissor(f, is3d);
+        if (g_bench_stage == 16) { check_list(); return; }
         if (is3d && g_pgxp && xyj && prim == GU_TRIANGLE_STRIP) {
             PVtx *pv = valloc_v(n * (int)sizeof(PVtx));
             int ok = 1;
@@ -1253,7 +1272,9 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
             hv[i].z = 0;
         }
         set_filter(0);
+        if (g_bench_stage == 17) { check_list(); return; }
         passes(prim, HFMT, n, hv, tex, semi, mode);
+        if (g_bench_stage == 18) return;
     }
     g_ge_prims++;
     check_list();

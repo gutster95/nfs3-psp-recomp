@@ -473,6 +473,12 @@ stats:
               (unsigned)g_ge_prims, (unsigned)g_ge_pgxp, (unsigned)g_ge_sw_prims, (unsigned)g_ge_tex_uploads,
               (unsigned)g_ge_syncs);
         {
+            {
+                extern uint32_t g_memo_hits, g_memo_miss, g_clut_conv;
+                logf_("texture setup: memo %u hits %u misses, %u CLUT conversions\n", (unsigned)g_memo_hits,
+                      (unsigned)g_memo_miss, (unsigned)g_clut_conv);
+                g_memo_hits = g_memo_miss = g_clut_conv = 0;
+            }
             extern uint32_t g_hr_on_shown, g_hr_noframe, g_hr_ok, g_tb_moves;
             extern int g_hires;
         extern void gpu_present_core(void);
