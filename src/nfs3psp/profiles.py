@@ -54,7 +54,13 @@ US = Profile(
     boot_text=(0x80010000, 0x80010008), resident_text=(0x800496D8, 0x800F3F18),
     overlay_entry_table=0, setjmp=0x800CCC54, longjmp=0xFFFFFFFC,   # setjmp: BIOS A0:13 stub (libapi intr.c only)
     ovl_loader=0x8008B278, ovl_jump=None, entry=0x800C6CA8, exe_lba=170,
-    memprof=False,
+    memprof=True,   # data/memprof/us: PPSSPP run front end -> race (2026-11-28)
+    hooks={
+        # libetc VSync(mode) 0x800CC300 (found by its "VSync: timeout" message; v_wait 0x800CC448): frame work
+        # statistics (gpuvbl.c). VSync(-1) returns the counter, VSync(1) the hblank count: no wait.
+        ("resident", 0x800CC300): "rt_vsync_enter((int32_t)c->r[4] >= 0 && c->r[4] != 1);",
+        ("resident", 0x800CC430): "rt_vsync_leave();",
+    },
 )
 
 PROFILES = {p.name: p for p in (US,)}

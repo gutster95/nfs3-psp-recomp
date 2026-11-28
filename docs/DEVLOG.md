@@ -83,3 +83,12 @@
 - PPSSPP, PSPLink shell and PCSX-Redux copied into tools/ (ignored): the project no longer reaches into ../GT2 Port.
 - docs/ARCHITECTURE.md rewritten as a self-contained description.
 - PPSSPP check with build/input-skip.txt: front end -> race as before (~85k primitives per 120 vblanks).
+
+## 2026-11-28 - Performance groundwork
+- libetc VSync found at 0x800CC300 (its "VSync: timeout" message at 0x80048DE8, v_wait 0x800CC448); profile hooks
+  feed the frame work statistics. NFS3 never waits in VSync: ~14000 VSync(-1) calls/s come from libgpu's
+  timeout helpers 0x800D07EC/0x800D0820 (DrawSync-style busy waits).
+- Memory profile (data/memprof/us, PPSSPP run front end -> race, NFS3_MEMPROF build): 1202 functions only touch
+  RAM/scratchpad and get unchecked accessors, 65 touch I/O, 5 read low RAM (null pointers) and stay checked.
+  EBOOT 4.8 -> 3.7 MB. PPSSPP: front end and race as before.
+- PPSSPP race: ~40k primitives/s, all on the GE (software-rasterized primitives only around the race start).
