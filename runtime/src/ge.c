@@ -45,6 +45,8 @@ typedef struct { uint16_t u, v; uint32_t c; int16_t x, y, z, pad; } GeVtx;
 
 static uint32_t g_list[2][LIST_BYTES / 4] __attribute__((aligned(65536)));
 static int g_open, g_shown;
+uint32_t g_hr_on_shown, g_hr_noframe, g_hr_ok, g_tb_moves;   /* hi-res diagnostics */
+static int g_hr_logged;
 
 /* Asynchronous presentation (settings.txt async_present, default on; needs the eDRAM vertex arena and 1x frames):
  * the list that ends with the presentation blit is kicked without waiting for the GE - the CPU goes on with the next
@@ -832,6 +834,7 @@ static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converte
 
 typedef struct {
     int x, y, w, h, used, drawn, band_clear, n3d_cur, n3d_last;
+    int buf;                            /* PSP display buffer (0-2) this frame is drawn into (triple buffering) */
     float kx2, ox2, kx3, ox3, ky, oy;   /* precomputed mappings PS1 -> PSP pixels (2D centre / 3D full width) */
 } Frame;
 static Frame g_frames[2];
@@ -878,7 +881,7 @@ int g_tex_filter = 1;    /* bilinear filtering of opaque 3D textures in the hi-r
 
 void ge_mark_3d_precise(uint32_t xy, float x, float y, float z)
 {
-    if (!g_widescreen || !g_hires) return;
+    if (!g_hires) return;
     uint16_t now = xy_now();
     uint32_t h = xy_hash(xy), j = h;
     for (int i = 0; i < 8; i++) {
@@ -897,7 +900,7 @@ void ge_mark_3d(uint32_t xy) { ge_mark_3d_precise(xy, 0, 0, 0); }
 
 static int xy_find(uint32_t xy)
 {
-    if (!g_widescreen || !g_hires) return -1;   /* only the hi-res/widescreen mapping needs to know 3D vertices */
+    if (!g_hires) return -1;   /* only the hi-res mapping needs to know 3D vertices (16:9, triple buffering) */
     uint16_t now = xy_now();
     uint32_t h = xy_hash(xy);
     for (int i = 0; i < 8; i++) {
@@ -930,6 +933,7 @@ static inline float map_y(const Frame *f, float y) { return f->oy + y * f->ky; }
 /* Display swaps take effect at the next vblank (SETBUF_NEXTFRAME): until then the previously shown buffer is still
  * scanned out. Drawing into it earlier shows half-drawn frames on real hardware (PPSSPP's GE finishes instantly). */
 static int g_prev_shown = -1;
+static int g_disp_buf = -1;   /* the display buffer set with sceDisplaySetFrameBuf */
 static int g_swap_vcount;
 
 static void wait_scanout_done(int target)
@@ -1027,10 +1031,19 @@ static void prepare_frame(int k)
     f->band_clear = 0;
     f->n3d_last = f->n3d_cur;                  /* first draw of a new picture into this buffer */
     f->n3d_cur = 0;
+    /* Triple buffering: the frame's PSP buffer may still be on screen (the swap to the other frame takes effect at
+     * the next PSP vblank). A 3D picture is drawn completely anew each time, so it moves to the third buffer instead
+     * of waiting for that vblank (waiting locked the race to 30 fps). 2D screens may redraw only parts and keep
+     * their buffer (bind waits). */
+    if (f->n3d_last >= 32 && (f->buf == g_disp_buf || f->buf == g_prev_shown)) {
+        int other = g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1;
+        for (int b = 0; b < 3; b++)
+            if (b != f->buf && b != other && b != g_disp_buf && b != g_prev_shown) { f->buf = b; g_tb_moves++; break; }
+    }
     float bl = map_x(f, (float)f->x), br = map_x(f, (float)(f->x + f->w));
     if (g_widescreen && WIDE_2D_SCREEN(f)) { float hw = (float)f->w * f->kx3 * 0.375f; bl = 240.0f - hw; br = 240.0f + hw; }
     if (bl <= 0.5f && br >= 479.5f) return;   /* no bands */
-    bind(k);
+    bind(f->buf);
     set_scissor(0, 0, 479, 271);
     set_tex(0); set_blend(-1); set_atest(0);
     S.stencil = -1;
@@ -1080,10 +1093,11 @@ static void passes(int prim, int fmt, int n, const void *gv, int tex, int semi, 
 }
 
 /* vis1: visible in the PS1 drawing area; fk: hi-res frame or -1 */
-static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, int vis1, int fk, int is3d,
+static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, int vis1, int fk, int is3d_any,
                  const int *xyj)
 {
     PHASE_SCOPE(PH_GE_DRAW);
+    int is3d = is3d_any && g_widescreen;   /* 3D mapping (full width) only in 16:9; is3d_any counts 3D pictures */
     set_mask();
     set_dither();
     if (g_bench_stage == 10) { check_list(); return; }
@@ -1102,8 +1116,8 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
     }
     if (fk >= 0) {
         Frame *f = &g_frames[fk];
-        bind(fk);
-        if (is3d) f->n3d_cur++;
+        bind(f->buf);
+        if (is3d_any) f->n3d_cur++;
         hires_scissor(f, is3d);
         if (is3d && g_pgxp && xyj && prim == GU_TRIANGLE_STRIP) {
             PVtx *pv = valloc_v(n * (int)sizeof(PVtx));
@@ -1216,6 +1230,18 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     int vis1 = clip_box(box);
     if (!vis1) return;
     int fk = frame_of(g_rs.clip_x0, g_rs.clip_y0);
+    if (g_hires) {   /* hi-res diagnostics (gpu.c log): draws into the PSP buffer on screen, primitives outside frames */
+        if (fk >= 0 && (g_frames[fk].buf == g_disp_buf || g_frames[fk].buf == g_prev_shown)) g_hr_on_shown++;
+        else if (fk < 0) g_hr_noframe++;
+        else g_hr_ok++;
+        if (fk < 0 && g_hr_logged < 12) {
+            g_hr_logged++;
+            logf_("hires: primitive outside the frames: clip %d,%d-%d,%d offset %d,%d frames %d,%d %dx%d / %d,%d %dx%d shown %d\n",
+                  g_rs.clip_x0, g_rs.clip_y0, g_rs.clip_x1, g_rs.clip_y1, g_rs.off_x, g_rs.off_y, g_frames[0].x,
+                  g_frames[0].y, g_frames[0].w, g_frames[0].h, g_frames[1].x, g_frames[1].y, g_frames[1].w,
+                  g_frames[1].h, g_shown);
+        }
+    }
     if (needs_sw(tex, depth) && sw) {
         g_sync_why = 8;
         ge_sync();
@@ -1249,7 +1275,7 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     set_tex(tex);
     if (g_bench_stage == 4 || (g_bench_stage >= 7 && g_bench_stage <= 9)) { check_list(); return; }
     g_phase = PH_GE_DRAW;
-    draw(prim, n, v, tex, semi, mode, vis1, fk, is3d && g_widescreen, xyj);
+    draw(prim, n, v, tex, semi, mode, vis1, fk, is3d, xyj);
     g_phase = PH_GE_TOUCH;
     if (g_bench_stage >= 10 && g_bench_stage <= 14) { g_phase = ph; return; }
     if (vis1) touch(box[0], box[1], box[2], box[3], 1);
@@ -1380,8 +1406,8 @@ int ge_fill(int x, int y, int w, int h, uint16_t col)
         Frame *f = &g_frames[k];
         if (!g_hires || !f->used || x >= f->x + f->w || x + w <= f->x || y >= f->y + f->h || y + h <= f->y) continue;
         int whole = x <= f->x && y <= f->y && x + w >= f->x + f->w && y + h >= f->y + f->h;
-        f->drawn = 1;
-        bind(k);
+        prepare_frame(k);
+        bind(f->buf);
         if (whole && g_widescreen) {
             f->band_clear = 0;
             set_scissor(0, 0, 479, 271);
@@ -1405,8 +1431,8 @@ static void mirror(int x, int y, int w, int h)
         int ix1 = x + w < f->x + f->w ? x + w : f->x + f->w, iy1 = y + h < f->y + f->h ? y + h : f->y + f->h;
         if (ix0 >= ix1 || iy0 >= iy1) continue;
         ge_begin();
-        f->drawn = 1;
-        bind(k);
+        prepare_frame(k);
+        bind(f->buf);
         set_scissor(0, 0, 479, 271);
         set_blend(-1); set_atest(0); set_tex(1);
         S.stencil = -1;
@@ -1474,10 +1500,14 @@ static int frame_for_display(int dx, int dy, int w, int h)
             if (g_frames_read) logf_("ge: display mode changed - 1x frame rendering off again\n");
             g_frames_read = 0;
         }
-    int k = !g_frames[0].used ? 0 : !g_frames[1].used ? 1 : (g_shown == 0 ? 1 : 0);
+    int k = !g_frames[0].used ? 0 : !g_frames[1].used ? 1 : (g_frames[0].buf == g_shown ? 1 : 0);
     Frame *f = &g_frames[k];
-    *f = (Frame){dx, dy, w, h, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
-    f->kx2 = (ge_wide_now() ? 480.0f : 363.0f) / w; f->ox2 = 240.0f - (dx + w * 0.5f) * f->kx2;
+    int other = g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1, nb = 0;
+    while (nb == other || nb == g_shown) nb++;   /* a buffer neither the other frame's nor on screen */
+    *f = (Frame){dx, dy, w, h, 1, 0, 1, 0, 0, nb, 0, 0, 0, 0, 0, 0};
+    /* 4:3: 362 columns from 59 to 421 - whole-pixel edges (363 put both at x.5, the GE rounded them differently from
+     * picture to picture: the edges at the black bands flickered) */
+    f->kx2 = (ge_wide_now() ? 480.0f : 362.0f) / w; f->ox2 = 240.0f - (dx + w * 0.5f) * f->kx2;
     f->kx3 = 480.0f / w; f->ox3 = -dx * f->kx3;
     f->ky = 272.0f / h; f->oy = -dy * f->ky;
     g_frame_gen++;
@@ -1653,7 +1683,6 @@ static void fps_frame(void)
     }
 }
 
-static int g_disp_buf = -1;   /* the display buffer set with sceDisplaySetFrameBuf */
 static void set_display(int show)
 {
     if (show == g_disp_buf) return;
@@ -1685,8 +1714,8 @@ void ge_present(int dx, int dy, int w, int h, int blank)
     if (k >= 0 && g_frames[k].drawn) {
         g_sync_why = 10;
         ge_sync();
-        show = k;
-        if (k != g_shown) { fps_frame(); draw_fps(k); }
+        show = g_frames[k].buf;
+        if (show != g_shown) { fps_frame(); draw_fps(show); }
         g_frames[k ^ 1].band_clear = 1;
     } else {
         /* without hi-res frames, buffers 0 and 1 are free: alternate between them (double buffering, no wait for
@@ -1698,7 +1727,11 @@ void ge_present(int dx, int dy, int w, int h, int blank)
         }
         memcpy(g_disp_rect, r, sizeof r);
         g_disp_dirty = blank;
-        int tgt = g_hires ? 2 : (g_shown == 0 ? 1 : 0);
+        int tgt = g_shown == 0 ? 1 : 0;
+        if (g_hires) {   /* 1x fallback: a buffer no hi-res frame uses */
+            tgt = 0;
+            while ((g_frames[0].used && g_frames[0].buf == tgt) || (g_frames[1].used && g_frames[1].buf == tgt)) tgt++;
+        }
         if (g_pending_show >= 0) { g_sync_why = 15; ge_sync(); }   /* the previous picture still waits for the GE */
         int async = present_scaled(tgt, dx, dy, w, h, blank);
         {

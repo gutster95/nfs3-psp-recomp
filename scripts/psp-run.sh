@@ -3,7 +3,7 @@
 # Needs: PSP connected by USB with PSPLink running (libusb-win32 driver for "PSP Type B").
 # Host root (host0:/) = build/psp/PSP/GAME/NFS3PSP (NFS3.PAK + nfs3psp.prx); the game's log is written there live.
 #   scripts/psp-run.sh [seconds] [input-script-file]
-# Leaves the game running; prints the log's statistics at the end. "scripts/psp-run.sh 0" only resets the PSP.
+# Ends the game afterwards (PSP_KEEP=1: leaves it running); prints the log's statistics at the end. "scripts/psp-run.sh 0" only resets the PSP.
 set -u
 PROJ="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$PROJ/tools/downloads/pspsh-windows-3.2.1/x/psplinkusb-windows"
@@ -12,7 +12,7 @@ SECS="${1:-60}"
 INPUT="${2:-}"
 
 if ! tasklist | grep -qi usbhostfs_pc; then
-    powershell -NoProfile -Command "Start-Process -WindowStyle Hidden -WorkingDirectory '$(cygpath -w "$ROOT")' -FilePath '$(cygpath -w "$TOOLS/usbhostfs_pc.exe")' -ArgumentList '-n','.'" || exit 1
+    powershell -NoProfile -Command "Start-Process -WindowStyle Hidden -WorkingDirectory '$(cygpath -w "$ROOT")' -FilePath '$(cygpath -w "$TOOLS/usbhostfs_pc.exe")' -ArgumentList '-n','.' -RedirectStandardOutput '$(cygpath -w "$PROJ/build/usbhostfs.log")' -RedirectStandardError '$(cygpath -w "$PROJ/build/usbhostfs.err")'" || exit 1
     sleep 3
 fi
 sh_() { (cd "$TOOLS" && timeout 15 ./pspsh.exe -e "$1" 2>&1); }
@@ -33,6 +33,9 @@ sh_ "./nfs3psp.prx" | head -3
 sleep "$SECS"
 rm -f "$PROJ/build/psp-last-nfs3log.txt"
 cp "$ROOT/nfs3log.txt" "$PROJ/build/psp-last-nfs3log.txt" || echo "psp-run: no nfs3log.txt - the game did not start (PSPLink?)" >&2
+# end the game (PSP_KEEP=1 leaves it running): left running, the USB connection to usbhostfs_pc died sooner or
+# later and the next run found no PSPLink
+[ "${PSP_KEEP:-0}" = 1 ] || sh_ "reset" >/dev/null
 grep -E "gpu: vblank|^profile|FATAL|^pacing|^me: |^idle" "$ROOT/nfs3log.txt" | tail -30
 # race frame rate: the presented frames per second ("pacing: fps") of the 2-s windows with more than 40000
 # primitives (race scenes; the front end draws far fewer), min / average / max

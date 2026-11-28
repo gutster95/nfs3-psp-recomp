@@ -1,7 +1,7 @@
 /* Hang watchdog: the whole PSP (PSPLink included) froze several times - the game thread stops polling and nothing
  * else runs, so neither the log nor PSPLink's exprint helps. A thread at the highest user priority checks every
  * 500 ms whether the game thread still polls (core.c rt_poll); after 3 s without progress it writes what it can see
- * straight to the memory stick (hang.txt next to NFS3.PAK; ms0:, not host0:, which needs PSPLink's USB threads),
+ * straight to the memory stick (ms0:/nfs3hang.txt; ms0:, not host0:, which needs PSPLink's USB threads),
  * once per hang, and keeps doing so every 10 s while the hang lasts. */
 #include <stdio.h>
 #include <string.h>
@@ -14,10 +14,11 @@ extern uint32_t g_watch_polls;          /* core.c: incremented by every rt_poll 
 extern uint32_t g_vblank_count;
 extern int g_sync_why;
 extern uint32_t g_ge_syncs;
+SceUID g_game_thid = -1;   /* main.c */
 
 static void dump(const char *why, uint32_t polls, int n)
 {
-    SceUID f = sceIoOpen("ms0:/PSP/GAME/NFS3PSP/hang.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    SceUID f = sceIoOpen("ms0:/nfs3hang.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
     if (f < 0) return;
     char b[1024];
     int o = snprintf(b, sizeof b,
@@ -25,6 +26,14 @@ static void dump(const char *why, uint32_t polls, int n)
                      "trace pos %u, last fns",
                      why, n, (unsigned)(now_us() / 1000), (unsigned)g_vblank_count, (unsigned)polls, g_phase, g_sync_why,
                      (unsigned)g_ge_syncs, sceGeDrawSync(1), (unsigned)g_trace_pos);
+    if (g_game_thid >= 0) {   /* running/ready = a loop without polls, waiting = blocked in a system call */
+        SceKernelThreadInfo ti;
+        memset(&ti, 0, sizeof ti);
+        ti.size = sizeof ti;
+        if (sceKernelReferThreadStatus(g_game_thid, &ti) >= 0)
+            o += snprintf(b + o, sizeof b - o, ", game thread status %d wait type %d wait id %08x prio %d",
+                          (int)ti.status, (int)ti.waitType, (unsigned)ti.waitId, (int)ti.currentPriority);
+    }
     for (int i = 1; i <= 8 && o < (int)sizeof b - 12; i++)
         o += snprintf(b + o, sizeof b - o, " %08x", (unsigned)g_trace[(g_trace_pos - i) & (TRACE_SIZE - 1)]);
     o += snprintf(b + o, sizeof b - o, "\n");

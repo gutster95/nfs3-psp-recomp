@@ -274,6 +274,7 @@ static uint32_t timer_count(int t)
  * period (target + 1 clocks), computed from the real clock at every poll; a mode or target change restarts it. */
 static uint32_t g_timer_due[3];       /* periods due but not raised yet */
 uint32_t g_timer_ticks[3], g_timer_lost[3];   /* statistics (core.c 2-s report) */
+int io_timers_more(void) { return g_timer_due[0] || g_timer_due[1] || g_timer_due[2]; }
 void io_timers_tick(uint64_t t)
 {
     static uint32_t seen_mode[3], seen_target[3];

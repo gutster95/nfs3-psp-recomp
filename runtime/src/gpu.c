@@ -380,7 +380,18 @@ void gpu_gp1(uint32_t v)
     case 0x01: g_fifo_n = 0; g_xfer_dir = 0; g_polyline = 0; break;
     case 0x03: g_status = (g_status & ~0x800000u) | ((v & 1) << 23); break;   /* display enable (1=off) */
     case 0x04: g_status = (g_status & ~0x60000000u) | ((v & 3) << 29); break;
-    case 0x05: g_disp_x = v & 0x3FE; g_disp_y = (v >> 10) & 0x1FF; break;
+    case 0x05: {
+        uint32_t ox = g_disp_x, oy = g_disp_y;
+        g_disp_x = v & 0x3FE; g_disp_y = (v >> 10) & 0x1FF;
+        /* Hi-res: present the new display buffer now, not at the next emulated vblank. NFS3 switches the display to
+         * the finished picture and right away draws the next one into the old buffer; presented a vblank later, those
+         * draws went into the PSP buffer still on screen (flicker on the real PSP: 95% of the primitives). The swap
+         * takes effect at the PSP's vblank, and bind() waits for it before drawing into the old buffer. */
+        extern int g_hires;
+        extern void gpu_present_core(void);
+        if (g_hires && (g_disp_x != ox || g_disp_y != oy)) gpu_present_core();
+        break;
+    }
     case 0x06: g_hrange = v & 0xFFFFFF; break;
     case 0x07: g_vrange = v & 0xFFFFF; break;
     case 0x08:
@@ -455,6 +466,16 @@ stats:
               (unsigned)g_ge_prims, (unsigned)g_ge_pgxp, (unsigned)g_ge_sw_prims, (unsigned)g_ge_tex_uploads,
               (unsigned)g_ge_syncs);
         {
+            extern uint32_t g_hr_on_shown, g_hr_noframe, g_hr_ok, g_tb_moves;
+            extern int g_hires;
+        extern void gpu_present_core(void);
+            if (g_hires) {
+                logf_("hires: %u prims into frames, %u into the frame on screen, %u outside frames\n",
+                      (unsigned)g_hr_ok, (unsigned)g_hr_on_shown, (unsigned)g_hr_noframe);
+                logf_("hires: %u moves to the third buffer\n", (unsigned)g_tb_moves);
+                g_tb_moves = 0;
+                g_hr_ok = g_hr_on_shown = g_hr_noframe = 0;
+            }
             extern uint32_t g_sw_why[3], g_sw_blocks, g_tw_ge;
             logf_("software prims in 2 s: %u 15-bit, %u texture window, %u sw8; %u blocks pulled; "
                   "%u texture window prims on the GE\n",

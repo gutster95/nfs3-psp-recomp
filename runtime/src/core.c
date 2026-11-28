@@ -212,6 +212,7 @@ static jmp_buf g_irq_jb;
  * HookEntryInt hook. ReturnFromException anywhere inside ends the whole interrupt (longjmp to g_irq_jb). */
 static uint32_t g_n_polls, g_n_irqs;
 uint32_t g_watch_polls;   /* watchdog.c */
+uint32_t g_t2_block[4];   /* polls with timer 2 pending: in an IRQ, BIOS-disabled, SR disabled, taken */
 
 extern void bios_rcnt_events(PsxCpu *c);
 static void call_irq_handlers(PsxCpu *c)
@@ -331,6 +332,9 @@ void rt_poll(PsxCpu *c)
             logf_("timers: %u %u %u interrupts in 2 s, %u %u %u ticks dropped (total)\n", (unsigned)g_timer_ticks[0],
                   (unsigned)g_timer_ticks[1], (unsigned)g_timer_ticks[2], (unsigned)g_timer_lost[0],
                   (unsigned)g_timer_lost[1], (unsigned)g_timer_lost[2]);
+            logf_("timer 2 pending at polls: in irq %u, irqs off %u, SR off %u, taken %u\n", (unsigned)g_t2_block[0],
+                  (unsigned)g_t2_block[1], (unsigned)g_t2_block[2], (unsigned)g_t2_block[3]);
+            memset(g_t2_block, 0, sizeof g_t2_block);
             g_timer_ticks[0] = g_timer_ticks[1] = g_timer_ticks[2] = 0;
         }
         g_cpu_mhz = measure_mhz();
@@ -407,8 +411,25 @@ void rt_poll(PsxCpu *c)
         io_timers_tick(t);
         { extern void spu_irq_poll(void); spu_irq_poll(); }
     }
-    if (!g_in_irq && g_irq_enabled && (c->cop0[12] & 0x401) == 0x401 && (g_i_stat & g_i_mask))
+    if (g_i_stat & g_i_mask & 0x40) {   /* timer 2 pending: why it cannot be taken (statistics) */
+        if (g_in_irq) g_t2_block[0]++;
+        else if (!g_irq_enabled) g_t2_block[1]++;
+        else if ((c->cop0[12] & 0x401) != 0x401) g_t2_block[2]++;
+        else g_t2_block[3]++;
+    }
+    if (!g_in_irq && g_irq_enabled && (c->cop0[12] & 0x401) == 0x401 && (g_i_stat & g_i_mask)) {
         call_irq_handlers(c);
+        /* Timer periods that fell due since the last poll are delivered now, one interrupt each: in races the game
+         * polls only ~85 times a second (the GPU path runs on the main CPU without polls), one tick per poll ran
+         * NFS3's 128 Hz clock at ~60% speed. */
+        extern int io_timers_more(void);
+        extern void io_timers_tick(uint64_t t);
+        for (int rep = 0; rep < 32 && io_timers_more(); rep++) {
+            io_timers_tick(t);
+            if (g_in_irq || !g_irq_enabled || (c->cop0[12] & 0x401) != 0x401 || !(g_i_stat & g_i_mask)) break;
+            call_irq_handlers(c);
+        }
+    }
     PT_(3);
     if (!g_in_irq && g_irq_enabled) bios_poll_events(c);
     PT_(4);
