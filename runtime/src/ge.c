@@ -1363,7 +1363,9 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     draw(prim, n, v, tex, semi, mode, vis1, fk, is3d, xyj);
     g_phase = PH_GE_TOUCH;
     if (g_bench_stage >= 10 && g_bench_stage <= 14) { g_phase = ph; return; }
-    if (vis1) touch(box[0], box[1], box[2], box[3], 1);
+    /* PS1 VRAM changed only if the 1x pass drew it: a hi-res frame primitive with the 1x pass off went to the PSP
+     * buffer only (its VRAM stays as it was; reads of the frame switch the 1x pass on, ge_note_read) */
+    if (vis1 && (fk < 0 || g_frames_read || g_frames_forced)) touch(box[0], box[1], box[2], box[3], 1);
     g_phase = ph;
 }
 
