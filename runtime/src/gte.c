@@ -4,6 +4,7 @@
  * addition). Everything else (saturation, flags, UNR division, register quirks) follows the documentation. */
 #include <string.h>
 #include "rt.h"
+extern uint32_t g_gte_nproj;
 #include "ge.h"
 #include "prof.h"
 
@@ -182,7 +183,8 @@ static void rtp(PsxCpu *c, int n, int sf, int lm, int last)
     int64_t sy = M(q, (int16_t)D[IR2]) + (int32_t)C[OFY];
     set_mac0(c, sx); set_mac0(c, sy);
     push_sxy(c, sx >> 16, sy >> 16);
-    if (g_hires)
+    g_gte_nproj++;                     /* projections per picture (ge.c triple buffering) */
+    if (g_widescreen && g_hires)
         ge_mark_3d_precise(D[SXY2], (float)(int32_t)sx * (1.0f / 65536.0f), (float)(int32_t)sy * (1.0f / 65536.0f),
                            (float)(int32_t)D[SZ3]);
     if (last) {

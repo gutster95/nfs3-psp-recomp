@@ -3,7 +3,7 @@
 # Needs: PSP connected by USB with PSPLink running (libusb-win32 driver for "PSP Type B").
 # Host root (host0:/) = build/psp/PSP/GAME/NFS3PSP (NFS3.PAK + nfs3psp.prx); the game's log is written there live.
 #   scripts/psp-run.sh [seconds] [input-script-file]
-# Ends the game afterwards (PSP_KEEP=1: leaves it running); prints the log's statistics at the end. "scripts/psp-run.sh 0" only resets the PSP.
+# The game quits itself after [seconds] (autoexit; PSP_KEEP=1: leaves it running); prints the log's statistics at the end. "scripts/psp-run.sh 0" only resets the PSP.
 set -u
 PROJ="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$PROJ/tools/downloads/pspsh-windows-3.2.1/x/psplinkusb-windows"
@@ -29,13 +29,19 @@ cp "$PROJ/${NFS3_PRX_DIR:-build/nfs3}/nfs3psp.prx" "$ROOT/"
 rm -f "$ROOT/input.txt"
 [ -n "$INPUT" ] && cp "$INPUT" "$ROOT/input.txt"
 rm -f "$ROOT/nfs3log.txt"
+if [ "${PSP_KEEP:-0}" != 1 ] && [ "$SECS" -gt 0 ]; then
+    grep -v '^autoexit=' "$ROOT/settings.txt" 2>/dev/null > "$ROOT/settings.tmp"; mv "$ROOT/settings.tmp" "$ROOT/settings.txt"
+    echo "autoexit=$((SECS + 5))" >> "$ROOT/settings.txt"
+fi
 sh_ "./nfs3psp.prx" | head -3
 sleep "$SECS"
 rm -f "$PROJ/build/psp-last-nfs3log.txt"
+[ "${PSP_KEEP:-0}" = 1 ] || sleep 12   # autoexit + log close
 cp "$ROOT/nfs3log.txt" "$PROJ/build/psp-last-nfs3log.txt" || echo "psp-run: no nfs3log.txt - the game did not start (PSPLink?)" >&2
-# end the game (PSP_KEEP=1 leaves it running): left running, the USB connection to usbhostfs_pc died sooner or
-# later and the next run found no PSPLink
-[ "${PSP_KEEP:-0}" = 1 ] || sh_ "reset" >/dev/null
+grep -v '^autoexit=' "$ROOT/settings.txt" 2>/dev/null > "$ROOT/settings.tmp"; mv "$ROOT/settings.tmp" "$ROOT/settings.txt"
+# The game ends itself: unless PSP_KEEP=1, autoexit=<seconds> is added to settings.txt for the run (sceKernelExitGame
+# back to PSPLink). Left running, the USB link died sooner or later; a PSPLink reset of the running game froze the
+# PSP.
 grep -E "gpu: vblank|^profile|FATAL|^pacing|^me: |^idle" "$ROOT/nfs3log.txt" | tail -30
 # race frame rate: the presented frames per second ("pacing: fps") of the 2-s windows with more than 40000
 # primitives (race scenes; the front end draws far fewer), min / average / max

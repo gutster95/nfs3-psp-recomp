@@ -827,7 +827,8 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
  * and in hi-res those draws land in the PSP buffer on screen. The perspective-correct 3D pass (pgxp) stays off as
  * well (GT2: the GE's transform mode dropped or distorted parts of the 3D scene on the PSP). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
  * window patch yet. */
-int g_hires = 0, g_widescreen = 0;   /* hi-res: settings.txt hires=1 (flickers on the real PSP with NFS3, see below) */
+int g_hires = 1, g_widescreen = 0;   /* hi-res: PSP resolution (frames drawn mapped to 480x272); settings.txt hires=0 for 1x */
+uint32_t g_gte_nproj;            /* GTE perspective projections (RTPS/RTPT vertices), gte.c */
 int g_disp24;                    /* the display area is in 24-bit mode (gpu.c, GP1(08) bit 4) */
 static uint16_t *g_conv24;       /* 512x512 15-bit texture for the 24-bit display mode (present_scaled) */
 static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converted into g_conv24, new data in it */
@@ -835,6 +836,7 @@ static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converte
 typedef struct {
     int x, y, w, h, used, drawn, band_clear, n3d_cur, n3d_last;
     int buf;                            /* PSP display buffer (0-2) this frame is drawn into (triple buffering) */
+    uint32_t proj_mark;                 /* g_gte_nproj at this frame's previous picture */
     float kx2, ox2, kx3, ox3, ky, oy;   /* precomputed mappings PS1 -> PSP pixels (2D centre / 3D full width) */
 } Frame;
 static Frame g_frames[2];
@@ -894,7 +896,7 @@ int g_tex_filter = 1;    /* bilinear filtering of opaque 3D textures in the hi-r
 
 void ge_mark_3d_precise(uint32_t xy, float x, float y, float z)
 {
-    if (!g_hires) return;
+    if (!g_widescreen || !g_hires) return;
     uint16_t now = xy_now();
     uint32_t h = xy_hash(xy), j = h;
     for (int i = 0; i < 8; i++) {
@@ -913,7 +915,7 @@ void ge_mark_3d(uint32_t xy) { ge_mark_3d_precise(xy, 0, 0, 0); }
 
 static int xy_find(uint32_t xy)
 {
-    if (!g_hires) return -1;   /* only the hi-res mapping needs to know 3D vertices (16:9, triple buffering) */
+    if (!g_widescreen || !g_hires) return -1;   /* only the 16:9 hi-res mapping needs to know 3D vertices */
     uint16_t now = xy_now();
     uint32_t h = xy_hash(xy);
     for (int i = 0; i < 8; i++) {
@@ -1043,7 +1045,11 @@ static void prepare_frame(int k)
     f->drawn = 1;
     if (!f->band_clear) return;
     f->band_clear = 0;
-    f->n3d_last = f->n3d_cur;                  /* first draw of a new picture into this buffer */
+    /* first draw of a new picture into this buffer. 3D pictures: the GTE projections since this buffer's previous
+     * picture (/16) - cheap, and robust (counting primitives with marked GTE vertices took a race picture for a 2D
+     * screen now and then: in 16:9 it was squeezed to 4:3 with black corners in the sky) */
+    f->n3d_last = (int)((g_gte_nproj - f->proj_mark) >> 4);
+    f->proj_mark = g_gte_nproj;
     f->n3d_cur = 0;
     /* Triple buffering: the frame's PSP buffer may still be on screen (the swap to the other frame takes effect at
      * the next PSP vblank). A 3D picture is drawn completely anew each time, so it moves to the third buffer instead
@@ -1518,7 +1524,7 @@ static int frame_for_display(int dx, int dy, int w, int h)
     Frame *f = &g_frames[k];
     int other = g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1, nb = 0;
     while (nb == other || nb == g_shown) nb++;   /* a buffer neither the other frame's nor on screen */
-    *f = (Frame){dx, dy, w, h, 1, 0, 1, 0, 0, nb, 0, 0, 0, 0, 0, 0};
+    *f = (Frame){dx, dy, w, h, 1, 0, 1, 0, 0, nb, g_gte_nproj, 0, 0, 0, 0, 0, 0};
     /* 4:3: 362 columns from 59 to 421 - whole-pixel edges (363 put both at x.5, the GE rounded them differently from
      * picture to picture: the edges at the black bands flickered) */
     f->kx2 = (ge_wide_now() ? 480.0f : 362.0f) / w; f->ox2 = 240.0f - (dx + w * 0.5f) * f->kx2;
