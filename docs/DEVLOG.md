@@ -237,3 +237,7 @@
   logdir.txt next to the PRX (ms0:/PSP/GAME/NFS3PSP/) puts the log and screenshots on the memory stick; the log is
   copied to host0: when the game quits; screenshots via `pspsh -e "cp ms0:/... host0:/..."`. NFS3.PAK is on the
   memory stick again (pakpath.txt). HOME -> quit works from the XMB (user).
+- Texture memo (setup_texture) was off in hi-res and for texture windows: on now, the window is part of the key:
+  race ~40 -> ~42 fps average (hi-res 4:3, gas script).
+- Profile-guided build (scripts/dev/pgo.sh, profile run with build/input-race.txt, autoexit writes the counters to
+  host0:/pgo): race 37-61, average ~46 (+10%). The EBOOT on the memory stick is this PGO build.

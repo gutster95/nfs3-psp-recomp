@@ -1,6 +1,6 @@
 #!/bin/bash
 # Profile-guided build of the EBOOT (Git Bash on Windows, WSL distro GT2PSPDev).
-#   scripts/dev/pgo.sh profile   instrumented build, a race (build/input-skip.txt) on the real PSP through PSPLink (autoexit after 170 s
+#   scripts/dev/pgo.sh profile   instrumented build, a race (build/input-race.txt) on the real PSP through PSPLink (autoexit after 170 s
 #                            writes the counters to host0:/pgo), profile copied to build/pgo-data/
 #   scripts/dev/pgo.sh build     optimized build with that profile -> build/nfs3/EBOOT.PBP (+ prx, elf)
 # The .gcda file names contain the object paths, so both steps use the same WSL build dir (/root/nfs3pgo) and flags.
@@ -21,7 +21,7 @@ profile)
     find "$ROOT/pgo" -maxdepth 1 -name '*.gcda' -delete
     cp "$ROOT/settings.txt" "$PROJ/build/settings.pgo.bak"
     printf "autoexit=170\nme_gpu=0\n" > "$ROOT/settings.txt"   # __gcov_dump hangs after the ME ran
-    NFS3_PRX_DIR=build/pgogen bash "$PROJ/scripts/psp-run.sh" 200 "$PROJ/build/input-skip.txt" > /dev/null 2>&1 || true
+    NFS3_PRX_DIR=build/pgogen bash "$PROJ/scripts/psp-run.sh" 165 "$PROJ/build/input-race.txt" > /dev/null 2>&1 || true
     cp "$PROJ/build/settings.pgo.bak" "$ROOT/settings.txt"
     grep -q "profile data written" "$PROJ/build/psp-last-nfs3log.txt" || { echo "no profile written (see build/psp-last-nfs3log.txt)"; exit 1; }
     mkdir -p "$PROJ/build/pgo-data"
