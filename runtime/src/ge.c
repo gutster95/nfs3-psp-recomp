@@ -850,6 +850,7 @@ int g_frames_read;                 /* the 1x pass is on */
 static uint32_t g_frames_read_vb;  /* vblank of the last read */
 int g_frames_forced;   /* settings.txt frames1x=1: always draw frame primitives into PS1 VRAM too (debug) */
 
+static void frame_to_1x(int k);
 void ge_note_read(int x, int y, int w, int h)
 {
     if (!g_hires) return;
@@ -858,6 +859,10 @@ void ge_note_read(int x, int y, int w, int h)
         if (f->used && x < f->x + f->w && x + w > f->x && y < f->y + f->h && y + h > f->y) {
             g_frames_read_vb = ME_UC(g_vblank_count);
             if (!g_frames_read) {
+                /* its 1x picture in PS1 VRAM is stale: scale the hi-res picture back into it first (NFS3's pause
+                 * screen reads the displayed frame as its background; it showed an old picture every other frame) */
+                if (f->drawn) frame_to_1x(k);
+                if (g_frames[k ^ 1].used && g_frames[k ^ 1].drawn) frame_to_1x(k ^ 1);
                 g_frames_read = 1;
                 logf_("ge: game reads a displayed frame (%d,%d %dx%d): 1x frame rendering on\n", x, y, w, h);
             }
@@ -1071,6 +1076,31 @@ static void prepare_frame(int k)
     sceGuStencilOp(GU_KEEP, GU_KEEP, GU_REPLACE);
     flat_sprite(0, 0, bl, 272, 0xFF000000u);
     flat_sprite(br, 0, 480, 272, 0xFF000000u);
+}
+
+/* Hi-res frame -> its 1x rectangle in PS1 VRAM: the PSP buffer scaled down by the GE (bilinear) */
+static void frame_to_1x(int k)
+{
+    Frame *f = &g_frames[k];
+    ge_begin();
+    bind(-1);
+    set_scissor(f->x, f->y, f->x + f->w - 1, f->y + f->h - 1);
+    set_blend(-1); set_atest(0); set_tex(1); set_tfx(1); set_filter(1);
+    S.stencil = -1;
+    sceGuStencilFunc(GU_ALWAYS, 0, 0xFF);
+    sceGuStencilOp(GU_KEEP, GU_KEEP, GU_KEEP);
+    sceGuTexMode(GU_PSM_5551, 0, 0, 0);
+    sceGuTexImage(0, 512, 512, 512, (void *)(EDRAM + FB_OFF(f->buf)));
+    sceGuTexFlush();
+    S.tex_ptr = 0; S.tex_psm = -1;                 /* the next textured primitive sets its texture again */
+    HVtx *v = sceGuGetMemory(2 * (int)sizeof(HVtx));
+    float x0 = map_x(f, (float)f->x), x1 = map_x(f, (float)(f->x + f->w));
+    v[0] = (HVtx){(uint16_t)(x0 + 0.5f), 0, 0xFFFFFFFFu, (float)f->x, (float)f->y, 0};
+    v[1] = (HVtx){(uint16_t)(x1 + 0.5f), 272, 0xFFFFFFFFu, (float)(f->x + f->w), (float)(f->y + f->h), 0};
+    sceGuDrawArray(GU_SPRITES, HFMT, 2, 0, v);
+    set_filter(0);
+    touch(f->x, f->y, f->x + f->w - 1, f->y + f->h - 1, 1);
+    check_list();
 }
 
 /* ---- drawing ------------------------------------------------------------------------------------------------- */
@@ -1736,8 +1766,14 @@ void ge_present(int dx, int dy, int w, int h, int blank)
         g_sync_why = 10;
         ge_sync();
         show = g_frames[k].buf;
-        if (show != g_shown) { fps_frame(); draw_fps(show); }
-        g_frames[k ^ 1].band_clear = 1;
+        if (show != g_shown) {
+            fps_frame(); draw_fps(show);
+            /* a new picture is on screen: the next draw into the other frame starts its next picture. Only then -
+             * marked at every present, a slow picture still being drawn into the other frame (the same picture
+             * presented again at the next vblank) "started" again mid-way: misread as a 2D screen (16:9 pictures
+             * in 4:3 with black bands) and moved to the third buffer half-drawn (flicker). */
+            g_frames[k ^ 1].band_clear = 1;
+        }
     } else {
         /* without hi-res frames, buffers 0 and 1 are free: alternate between them (double buffering, no wait for
          * the vblank); with hi-res frames the 1x fallback uses buffer 2 */

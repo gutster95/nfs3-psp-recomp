@@ -300,6 +300,11 @@ void rt_poll(PsxCpu *c)
     PHASE_BEGIN(PH_IRQ);
     extern volatile int g_quit;
     if (g_quit) for (;;) sceKernelDelayThread(100000);   /* quitting (main.c quit_game): park the game thread */
+    {
+        extern volatile int g_quit_req;
+        extern void quit_game(const char *why);
+        if (g_quit_req && !g_in_irq) quit_game("HOME");   /* main.c exit_callback */
+    }
     g_poll_budget = POLL_INTERVAL;
     g_n_polls++;
     g_watch_polls++;

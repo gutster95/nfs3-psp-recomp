@@ -218,3 +218,13 @@
   reset of the running game froze the PSP).
 - PSP results (gas script, correct game speed): 1x ~50 avg; hi-res 4:3 (now default) 32-60, avg ~44; hi-res 16:9
   27-43, avg ~32 (the per-vertex marks cost ~25%); one 16:9 screenshot of 16 still showed a black left band.
+- Pause screen flickered in hi-res between the real picture and an old one: NFS3 reads the displayed frame back
+  as the pause background, and its 1x copy in PS1 VRAM was stale. Before a read turns the 1x pass on, the GE
+  scales the hi-res picture back into the frame (frame_to_1x): pause screen stable (16 screenshots).
+- HOME -> quit left the PSP at "please wait": quit_game ran on the callback thread while the game thread kept
+  running. The callback now only requests the quit; the game thread quits at its next poll (as autoexit, which
+  works), the callback quits itself after 2 s as a fallback. Not verified yet.
+- 16:9 pictures in 4:3 with black bands now and then: every present marked the other frame "new picture starts",
+  also while a slow picture was still being drawn into it - misread as a 2D screen mid-way and moved to the third
+  buffer half-drawn. Marked only when a new picture is shown. Not verified yet (PSPLink died: the pack reads over
+  USB during loads seem to kill the USB link - pack back onto the memory stick).

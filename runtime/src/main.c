@@ -115,10 +115,16 @@ void quit_game(const char *why)
     sceKernelExitGame();
 }
 
+/* HOME -> quit: the game thread quits itself at its next poll (core.c rt_poll), as autoexit does - quitting from
+ * this thread while the game thread kept running left the PSP at "please wait". Fallback after 2 s (the game thread
+ * does not poll). */
+volatile int g_quit_req;
 static int exit_callback(int a, int b, void *arg)
 {
     (void)a; (void)b; (void)arg;
-    quit_game("HOME");
+    g_quit_req = 1;
+    for (int i = 0; i < 200; i++) sceKernelDelayThread(10000);
+    quit_game("HOME (fallback)");
     return 0;
 }
 
