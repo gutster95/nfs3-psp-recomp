@@ -249,3 +249,6 @@
   cmd() writes now (CLUT load, mode only on format changes, image + flush) instead of pspgu calls: ~44 -> ~47.
   Skipping the texture cache flush gave ~49 but showed other textures' texels (HUD icons) - the GE needs it.
 - No effect: vertex arena in RAM instead of eDRAM, sceGuDrawArray every 8/32/128 draws, runtime -O3 (slower).
+- PGO: log.c's counters (written by two threads) were inconsistent and failed the build silently - the benchmark
+  then ran the old non-PGO EBOOT. pgo.sh uses -fprofile-correction now. New PGO build: race 42-56, average ~51
+  (gas script; was ~46 / min 37 before the texture command change).

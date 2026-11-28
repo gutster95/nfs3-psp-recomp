@@ -33,7 +33,7 @@ build)
     test -n "$(ls "$PROJ/build/pgo-data"/*.gcda 2>/dev/null)" || { echo "no profile: run scripts/dev/pgo.sh profile"; exit 1; }
     wslrun bash -c 'rm -rf /root/pgo-data && mkdir -p /root/pgo-data && cp build/pgo-data/*.gcda /root/pgo-data/'
     wslrun env NFS3_BUILD_DIR=/root/nfs3pgo NFS3_OUT=build/nfs3 GEN_EXTRA="$GEN" \
-        ALL_EXTRA="-fprofile-use=/root/pgo-data -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch -Wno-error=coverage-mismatch" \
+        ALL_EXTRA="-fprofile-use=/root/pgo-data -fprofile-correction -fprofile-partial-training -Wno-missing-profile -Wno-coverage-mismatch -Wno-error=coverage-mismatch" \
         bash scripts/build.sh
     ;;
 *)
