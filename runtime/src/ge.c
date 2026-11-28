@@ -924,7 +924,7 @@ int g_tex_filter = 1;    /* bilinear filtering of opaque 3D textures in the hi-r
 
 void ge_mark_3d_precise(uint32_t xy, float x, float y, float z)
 {
-    if (!g_widescreen || !g_hires) return;
+    if (!g_pgxp || !g_widescreen || !g_hires) return;
     uint16_t now = xy_now();
     uint32_t h = xy_hash(xy), j = h;
     for (int i = 0; i < 8; i++) {
@@ -943,7 +943,7 @@ void ge_mark_3d(uint32_t xy) { ge_mark_3d_precise(xy, 0, 0, 0); }
 
 static int xy_find(uint32_t xy)
 {
-    if (!g_widescreen || !g_hires) return -1;   /* only the 16:9 hi-res mapping needs to know 3D vertices */
+    if (!g_pgxp || !g_widescreen || !g_hires) return -1;   /* only the pgxp pass needs to know 3D vertices */
     uint16_t now = xy_now();
     uint32_t h = xy_hash(xy);
     for (int i = 0; i < 8; i++) {
@@ -1360,6 +1360,10 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     set_tex(tex);
     if (g_bench_stage == 4 || (g_bench_stage >= 7 && g_bench_stage <= 9)) { check_list(); return; }
     g_phase = PH_GE_DRAW;
+    /* 16:9: 3D = everything except the race HUD's list (game.h NFS3_HUD_OT) - per-primitive GTE vertex marks cost
+     * ~25% of the race; with pgxp the marks decide as before */
+    extern int g_walk_hud;
+    if (!g_pgxp) is3d = !g_walk_hud;
     draw(prim, n, v, tex, semi, mode, vis1, fk, is3d, xyj);
     g_phase = PH_GE_TOUCH;
     if (g_bench_stage >= 10 && g_bench_stage <= 14) { g_phase = ph; return; }
@@ -1572,6 +1576,13 @@ int ge_copy(int sx, int sy, int dx, int dy, int w, int h)
 /* ---- presentation ------------------------------------------------------------------------------------------- */
 
 /* Find or register the frame for a display start; -1 if hi-res is off. */
+/* settings menu switched 4:3 / 16:9: the frames are set up again with the new mapping at the next present */
+void ge_picture_changed(void)
+{
+    memset(g_frames, 0, sizeof g_frames);
+    g_frame_gen++;
+}
+
 static int frame_for_display(int dx, int dy, int w, int h)
 {
     if (!g_hires) return -1;

@@ -252,3 +252,9 @@
 - PGO: log.c's counters (written by two threads) were inconsistent and failed the build silently - the benchmark
   then ran the old non-PGO EBOOT. pgo.sh uses -fprofile-correction now. New PGO build: race 42-56, average ~51
   (gas script; was ~46 / min 37 before the texture command change).
+- 16:9 HUD detection by ordering table: NFS3 draws each race picture with two DrawOTags - the 3D scene (~460
+  packets, two alternating OTs) and the HUD from a fixed OT at 0x80129D20 (~100 packets, own clip area for the
+  minimap; settings walklog=<vblank> showed it). Profile field hud_ot -> game.h NFS3_HUD_OT; gpu_walk flags the HUD
+  list, and in 16:9 every primitive outside it is 3D. The per-vertex GTE marks (hash) are only used by the pgxp
+  pass now. 16:9 race 32 -> ~46 fps (4:3 ~47.5, non-PGO); the billboard and the dotted skid lines are right now.
+- Settings menu (L+R+SELECT): "Picture 4:3 / 16:9" switches live (frames set up again).

@@ -146,7 +146,7 @@ RT_INLINE void gte_nclip_fast(PsxCpu *c)
 /* ---- RTPS / RTPT -------------------------------------------------------------------------------------------- */
 
 extern uint8_t g_gte_unr[0x101];          /* UNR division table (gte.c) */
-extern int g_hires, g_widescreen;
+extern int g_hires, g_widescreen, g_pgxp;
 extern uint32_t g_gte_nproj;
 void ge_mark_3d_precise(uint32_t xy, float x, float y, float z);
 
@@ -230,7 +230,7 @@ RT_INLINE void gtef_rtp1(PsxCpu *c, int n, int lm, int last, uint32_t *flag)
         D[14] = ((uint32_t)ix & 0xFFFF) | ((uint32_t)iy << 16);
     }
     g_gte_nproj++;                     /* projections per picture (ge.c triple buffering) */
-    if (g_widescreen && g_hires)
+    if (g_pgxp && g_widescreen && g_hires)
         ge_mark_3d_precise(D[14], (float)(int32_t)xl * (1.0f / 65536.0f), (float)(int32_t)yl * (1.0f / 65536.0f),
                            (float)(int32_t)D[19]);
     if (last) {
@@ -287,7 +287,7 @@ RT_INLINE void gtef_rtp(PsxCpu *c, int n, int sf, int lm, int last, uint32_t *fl
         D[14] = ((uint32_t)ix & 0xFFFF) | ((uint32_t)iy << 16);
     }
     g_gte_nproj++;                     /* projections per picture (ge.c triple buffering) */
-    if (g_widescreen && g_hires)
+    if (g_pgxp && g_widescreen && g_hires)
         ge_mark_3d_precise(D[14], (float)(int32_t)sx * (1.0f / 65536.0f), (float)(int32_t)sy * (1.0f / 65536.0f),
                            (float)(int32_t)D[19]);
     if (last) {

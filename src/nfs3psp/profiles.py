@@ -46,6 +46,9 @@ class Profile:
     ovl_fixed: int = 0
     entry: int = 0
     exe_lba: int = 0          # LBA of the EXE on the disc (main.c loads it from the data pack)
+    # RAM address of the ordering table the race HUD is drawn from (its own DrawOTag after the 3D scene's): 16:9
+    # keeps its primitives in 4:3 proportions (ge.c); 0 = unknown
+    hud_ot: int = 0
 
 
 US = Profile(
@@ -54,6 +57,7 @@ US = Profile(
     boot_text=(0x80010000, 0x80010008), resident_text=(0x800496D8, 0x800F3F18),
     overlay_entry_table=0, setjmp=0x800CCC54, longjmp=0xFFFFFFFC,   # setjmp: BIOS A0:13 stub (libapi intr.c only)
     ovl_loader=0x8008B278, ovl_jump=None, entry=0x800C6CA8, exe_lba=170,
+    hud_ot=0x80129D20,   # walklog: 2nd list of each race frame, ~100 packets, own clip area for the minimap
     memprof=True,   # data/memprof/us: PPSSPP run front end -> race (2026-11-28)
     hooks={
         # libetc VSync(mode) 0x800CC300 (found by its "VSync: timeout" message; v_wait 0x800CC448): frame work

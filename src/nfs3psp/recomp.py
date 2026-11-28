@@ -745,6 +745,7 @@ def game_header() -> str:
         f"#define NFS3_RESUME_INSIDE_MOD {pre}g_resume_inside_mod",
         f"#define NFS3_PAL {1 if p.pal else 0}",
         f"#define NFS3_EXE_LBA {p.exe_lba}",
+        f"#define NFS3_HUD_OT 0x{p.hud_ot & 0x1FFFFF:06X}u   /* race HUD ordering table (16:9 2D mapping) */",
         '#define NFS3_PAK_NAME "NFS3.PAK"',
         f"#define NFS3_VBLANK_US {20000 if p.pal else 16683}   /* {'PAL 50' if p.pal else 'NTSC 59.94'} Hz */",
         f"#define NFS3_HBLANK_US {64 if p.pal else 63}   /* timer 1 hblank clock: {'15625' if p.pal else '15734'} Hz */",

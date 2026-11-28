@@ -9,6 +9,7 @@
 #include <pspkernel.h>
 #include <pspge.h>
 #include "rt.h"
+#include "game.h"
 #include "gpu.h"
 #include "prof.h"
 
@@ -539,8 +540,10 @@ uint32_t g_ot_entries, g_ot_empty, g_walk_aborts;   /* g_walk_aborts: looping li
 extern int g_bench_stage;
 int g_walklog;                 /* settings.txt walklog=<vblank>: log every packet of one race frame (debug) */
 
+int g_walk_hud;   /* gpu_walk is walking the race HUD's ordering table (game.h NFS3_HUD_OT) */
 void gpu_walk(uint32_t madr)
 {
+    g_walk_hud = NFS3_HUD_OT && (madr & 0x1FFFFC) == NFS3_HUD_OT;
     PHASE_SCOPE(PH_GPU);
     uint32_t a = madr, guard = 0, prev = 0, npk = 0;
     int wl = g_walklog && ME_UC(g_vblank_count) >= (uint32_t)g_walklog;
@@ -608,4 +611,5 @@ void gpu_walk(uint32_t madr)
         logf_("wls %u %06x %d:%s\n", (unsigned)g_vblank_count, (unsigned)madr, pk, buf);
         if (ME_UC(g_vblank_count) > (uint32_t)g_walklog + 900) g_walklog = 0;
     }
+    g_walk_hud = 0;
 }
