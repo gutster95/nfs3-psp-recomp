@@ -145,3 +145,16 @@
 - Main CPU profile in the race (TRACE build): game code ~49%, GPU path ~40% (OT walk/lists 8, texture setup 8,
   emit 6, decode 6, touch 4), IRQ/poll 9%, GTE 5%. Hottest game function 0x800AFB5C (645 instructions, polygon
   renderer) with ~21% of the game code samples, then 0x800B16D4, 0x800AA6C0, 0x800AFAE0, 0x800DFF50.
+
+## 2026-11-28 - Benchmark script, hot functions, PSPLink stability
+- Benchmark: build/input-race.txt (START through the front end, X held from vblank 4400, triangle camera switches)
+  gives nearly identical runs; race average / min fps over ~40 windows: -Os 52.5 / 32, -O2 51.0 / 30 (no gain,
+  -Os stays), TRACE build 51.4 / 30.
+- data/hot_functions.txt (make_linkfile.py -> runtime/ld/linkfile.prx): the GT2 game functions in it were replaced
+  by the 60 most sampled NFS3 race functions (89% of the game code samples). Not measured yet on the PSP.
+- PSPLink connection deaths: the shell and the log over USB died mid-run while the game kept running (user saw it
+  running). The PSP does not time-slice equal priorities; the game thread (0x20) starved PSPLink. A 200 us sleep
+  per vblank did not help; under PSPLink (started from host0:) the game thread now drops to priority 0x30. Not
+  verified yet. pakpath.txt makes PSPLink runs read NFS3.PAK from the memory stick (ms0:/PSP/GAME/NFS3PSP).
+- Hang watchdog (watchdog.c): priority 0x08, writes ms0:/PSP/GAME/NFS3PSP/hang.txt when the game thread stops
+  polling for 3 s.

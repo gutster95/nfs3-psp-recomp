@@ -158,6 +158,7 @@ int main(int argc, char **argv)
     }
     logf_("game: %s (%s, profile %s)\n", NFS3_TITLE, NFS3_EXE_NAME, NFS3_PROFILE);
     prof_init();
+    { extern void watchdog_start(void); watchdog_start(); }
 
     extern void gte_init(void);
     gte_init();

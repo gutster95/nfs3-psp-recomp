@@ -211,6 +211,7 @@ static jmp_buf g_irq_jb;
 /* Emulates the BIOS exception handler for an interrupt: priority chains (SysEnqIntRP), then the
  * HookEntryInt hook. ReturnFromException anywhere inside ends the whole interrupt (longjmp to g_irq_jb). */
 static uint32_t g_n_polls, g_n_irqs;
+uint32_t g_watch_polls;   /* watchdog.c */
 
 extern void bios_rcnt_events(PsxCpu *c);
 static void call_irq_handlers(PsxCpu *c)
@@ -300,6 +301,7 @@ void rt_poll(PsxCpu *c)
     if (g_quit) for (;;) sceKernelDelayThread(100000);   /* quitting (main.c quit_game): park the game thread */
     g_poll_budget = POLL_INTERVAL;
     g_n_polls++;
+    g_watch_polls++;
 #ifdef NFS3_SPIN_FIND
     {   /* debug (trace builds): report functions that loop on rt_poll without calling anything (wait loops) */
         static uint32_t lastpos, same, logged[16];
@@ -379,6 +381,21 @@ void rt_poll(PsxCpu *c)
                                                                        : t + NFS3_VBLANK_US;
         g_vblank_sync_us = 0;
         io_vblank();
+        /* Under PSPLink (started from host0:) the game thread starved PSPLink's USB threads: the connection to
+         * usbhostfs_pc died mid-run (log stopped, shell dead) while the game kept running. The PSP does not
+         * time-slice threads of equal priority, and a 200 us sleep per vblank was not enough: the game thread
+         * drops below PSPLink (0x30) instead, so PSPLink runs whenever it has work (not done from the memory
+         * stick). */
+        {
+            static int psplink = -1;
+            if (psplink < 0) {
+                psplink = !strncmp(g_basedir, "host", 4);
+                if (psplink) {
+                    sceKernelChangeThreadPriority(0, 0x30);
+                    logf_("PSPLink: game thread priority 0x30\n");
+                }
+            }
+        }
         extern void menu_poll(void);
         if (!g_in_irq) menu_poll();               /* L+R+SELECT: settings menu (pauses the game here) */
         /* see ge.c present_scaled; a PAL game's 50 Hz vblank cannot follow the PSP's 59.94 Hz display */
