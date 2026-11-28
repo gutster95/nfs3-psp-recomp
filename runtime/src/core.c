@@ -323,6 +323,7 @@ void rt_poll(PsxCpu *c)
         sceKernelDelayThread(500);
         extern void memprof_dump(void);
         memprof_dump();
+        { extern void rec_flush(void); rec_flush(); }
         g_cpu_mhz = measure_mhz();
         logf_("cpu: %d MHz measured (power service says %d)\n", g_cpu_mhz, scePowerGetCpuClockFrequencyInt());
         extern uint32_t g_ot_entries, g_ot_empty, g_walk_aborts;

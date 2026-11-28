@@ -5,6 +5,7 @@
  * PSP mapping: L/R = L1/R1, SELECT+L / SELECT+R = L2/R2. Port 2: no pad. The memory card is handled at the BIOS
  * level (card.c), so card accesses on SIO (0x81) see no device. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <pspctrl.h>
 #include "rt.h"
@@ -57,11 +58,63 @@ static void load_inject(void)
     logf_("input.txt: %d scripted presses\n", g_ninject);
 }
 
+/* Input recording / playback for repeatable test runs (settings.txt record=1 / play=1, file rec.txt next to the
+ * EBOOT). The pad state the game receives (buttons + left stick, after the PSP mapping) is recorded whenever it
+ * changes, keyed by the pad read index: the n-th time the game reads the pad (command 0x42), which follows the
+ * game's own polling rather than wall time. Lines "<read index> <lo> <hi> <lx> <ly>" (hex, buttons active high).
+ * Playback replaces the PSP controls completely (the settings menu combo still works). */
+int g_rec_record, g_rec_play;
+typedef struct { uint32_t idx; uint8_t lo, hi, lx, ly; } RecEnt;
+#define REC_MAX 65536
+static RecEnt *g_rec;
+static int g_rec_n, g_rec_written, g_rec_pos;
+static uint32_t g_pad_reads;
+
+static void rec_init(void)
+{
+    char path[320];
+    snprintf(path, sizeof path, "%srec.txt", g_basedir);
+    if (g_rec_play) {
+        g_rec_record = 0;
+        FILE *f = fopen(path, "r");
+        if (!f) { logf_("play: no rec.txt - playback off\n"); g_rec_play = 0; return; }
+        g_rec = malloc(sizeof(RecEnt) * REC_MAX);
+        unsigned idx, lo, hi, lx, ly;
+        while (g_rec && g_rec_n < REC_MAX && fscanf(f, "%x %x %x %x %x", &idx, &lo, &hi, &lx, &ly) == 5)
+            g_rec[g_rec_n++] = (RecEnt){idx, (uint8_t)lo, (uint8_t)hi, (uint8_t)lx, (uint8_t)ly};
+        fclose(f);
+        logf_("play: %d input changes from rec.txt (last at pad read %u)\n", g_rec_n,
+              g_rec_n ? (unsigned)g_rec[g_rec_n - 1].idx : 0u);
+    } else if (g_rec_record) {
+        g_rec = malloc(sizeof(RecEnt) * REC_MAX);
+        FILE *f = fopen(path, "w");               /* start a new recording */
+        if (f) fclose(f);
+        if (!g_rec || !f) { logf_("record: cannot write %s\n", path); g_rec_record = 0; return; }
+        logf_("record: input goes to rec.txt\n");
+    }
+}
+
+/* appends the new entries to rec.txt (core.c every 2 s, quit_game) */
+void rec_flush(void)
+{
+    if (!g_rec_record || g_rec_written == g_rec_n) return;
+    char path[320];
+    snprintf(path, sizeof path, "%srec.txt", g_basedir);
+    FILE *f = fopen(path, "a");
+    if (!f) return;
+    for (; g_rec_written < g_rec_n; g_rec_written++) {
+        const RecEnt *e = &g_rec[g_rec_written];
+        fprintf(f, "%x %02x %02x %02x %02x\n", (unsigned)e->idx, e->lo, e->hi, e->lx, e->ly);
+    }
+    fclose(f);
+}
+
 void sio_init(void)
 {
     sceCtrlSetSamplingCycle(0);
     sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
     load_inject();
+    rec_init();
 }
 
 /* PS1 digital pad bits (active low):
@@ -108,6 +161,20 @@ static void sample_buttons(void)
             lo |= (uint8_t)g_inject[i].bits;
             hi |= (uint8_t)(g_inject[i].bits >> 8);
         }
+    uint32_t idx = g_pad_reads++;
+    if (g_rec_play) {
+        while (g_rec_pos < g_rec_n && g_rec[g_rec_pos].idx <= idx) g_rec_pos++;
+        if (g_rec_pos > 0) {
+            const RecEnt *e = &g_rec[g_rec_pos - 1];
+            lo = e->lo; hi = e->hi; g_lx = e->lx; g_ly = e->ly;
+        } else { lo = hi = 0; g_lx = g_ly = 0x80; }
+        if (g_rec_pos == g_rec_n && g_rec_n && idx == g_rec[g_rec_n - 1].idx + 1)
+            logf_("play: end of the recording at pad read %u, vblank %u\n", (unsigned)idx, (unsigned)g_vblank_count);
+    } else if (g_rec_record && g_rec_n < REC_MAX) {
+        const RecEnt *p = g_rec_n ? &g_rec[g_rec_n - 1] : 0;
+        if (!p || p->lo != lo || p->hi != hi || p->lx != g_lx || p->ly != g_ly)
+            g_rec[g_rec_n++] = (RecEnt){idx, lo, hi, g_lx, g_ly};
+    }
     g_btn_lo = (uint8_t)~lo;
     g_btn_hi = (uint8_t)~hi;
 }
