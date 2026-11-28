@@ -92,3 +92,25 @@
   RAM/scratchpad and get unchecked accessors, 65 touch I/O, 5 read low RAM (null pointers) and stay checked.
   EBOOT 4.8 -> 3.7 MB. PPSSPP: front end and race as before.
 - PPSSPP race: ~40k primitives/s, all on the GE (software-rasterized primitives only around the race start).
+
+## 2026-11-28 - First PSP measurements; texture windows on the GE
+- Real PSP (PSPLink, build/input-race.txt: front end -> Hometown, X held = driving, triangle = camera): the race
+  mostly runs at 36-60 fps (frames presented per second, now in the log as "pacing: fps"), but drops to **3 fps**
+  in scenes like the rock wall: the ME's GPU walk took 150 ms per frame.
+- Cause: primitives with a texture window (GP0(E2), NFS3 tiles terrain/rock textures with it) went to the
+  software rasterizer, and before each one the whole 1 MB VRAM was copied back from eDRAM (ge_pull 1024x512),
+  ~1000-4000 times per 2 s.
+- Step 1: pull only the stale 64x32 blocks of texture page, CLUT and drawing area, one GE sync for all (pull_rects):
+  3 -> 12-13 fps.
+- Step 2: texture windows on the GE. For a window mask that covers the high bits contiguously (M = 256 - W) the
+  PS1 formula is "the W x H tile at the window offset, repeated": the GE samples a W x H texture whose base is that
+  tile inside the cached page (buffer width 256) with GU_REPEAT. Other masks stay in software.
+- libetc VSync's statistics hooks; triangle in races changes the camera (useful for tests).
+- NFS3 has real replays (post-race menu "replay" / "save replay" to the memory card, race parameter REPLAY): the
+  way to get identical benchmark runs. DEMO1-3AV.XA are attract-mode movies, not engine demos.
+- First GE texture-window build froze the PSP (screen frozen, PSPLink dead) ~15 s into driving. With tiles below
+  16 texels (lw/lh < 4) kept in software and a settings switch tw_ge=0 for bisecting: 180-s run without a hang,
+  every texture window on the GE (up to 21000 per 2 s), no software primitives left. ME walk 12 -> 2.6 ms.
+  **Race 32-60 fps, average 47** (was 3 fps in the rock wall scenes).
+- 16:9 option (settings.txt widescreen=1): projected x squeezed to 3/4 in the GTE (RTPS/RTPT), presented at 480
+  pixels. Not tested on the PSP yet.

@@ -501,6 +501,47 @@ static void pull_drawn(int x0, int y0, int x1, int y1)   /* inclusive; pulls the
             g_ge_drawn[by] &= (uint16_t)~cols;
         }
 }
+/* Like pull_drawn for several rectangles (inclusive, x may run past 1023 and wraps): all stale 64x32 blocks they
+ * touch are copied back with one GE sync at the end (pull_drawn waits once per block). Returns the blocks pulled. */
+static int pull_rects(const int (*r)[4], int n)
+{
+    if (!g_vshadow || !g_ge_drawn_any) return 0;
+    uint16_t want[16] = {0};
+    for (int i = 0; i < n; i++) {
+        int x0 = r[i][0], y0 = r[i][1], x1 = r[i][2], y1 = r[i][3];
+        if (y0 < 0) y0 = 0;
+        if (y1 > 511) y1 = 511;
+        if (x0 < 0) x0 = 0;
+        if (y0 > y1 || x0 > x1) continue;
+        for (int bx = x0 >> 6; bx <= x1 >> 6; bx++)
+            for (int by = y0 >> 5; by <= y1 >> 5; by++) want[by] |= (uint16_t)(1u << (bx & 15));
+    }
+    int pulled = 0;
+    for (int by = 0; by < 16; by++) {
+        uint16_t m = want[by] & g_ge_drawn[by];
+        if (!m) continue;
+        if (!pulled) ge_begin();
+        for (int bx = 0; bx < 16; bx++)
+            if (m & (1u << bx)) {
+                int run = bx;                                    /* neighbouring blocks in one copy */
+                while (run + 1 < 16 && (m & (1u << (run + 1)))) run++;
+                sceGuCopyImage(GU_PSM_5551, bx * 64, by * 32, (run - bx + 1) * 64, 32, 1024, (void *)EDRAM,
+                               bx * 64, by * 32, 1024, (void *)g_vshadow);
+                pulled += run - bx + 1;
+                bx = run;
+            }
+        g_ge_drawn[by] &= (uint16_t)~m;
+    }
+    if (pulled) {
+        sceGuTexSync();
+        g_sync_why = 12;
+        ge_sync();
+    }
+    return pulled;
+}
+uint32_t g_sw_why[3];   /* software primitives by reason: 15-bit texture, texture window, sw8 diagnostics */
+uint32_t g_sw_blocks;   /* 64x32 blocks pulled for software primitives */
+
 void ge_me_attach(uint16_t *shadow) { g_vshadow = shadow; }
 
 static const uint32_t *clut_get(int clx, int cly, int n)
@@ -711,7 +752,7 @@ static void setup_texture(int depth, int page, uint32_t clut)
     int cp0 = clut_blk(clx, cly), cp1 = clut_blk(clx + cn - 1, cly);
     if (M.depth == depth && M.page == page && M.clut == clut && M.sync == g_ge_syncs && M.v[0] == page_ver(tp0) &&
         M.v[1] == page_ver(tp1) && M.v[2] == blk_ver(cp0) && M.v[3] == blk_ver(cp1) && S.clut == M.cl &&
-        S.tex_ptr == M.tex && S.tex_psm == depth && !g_hires) {
+        S.tex_ptr == M.tex && S.tex_psm == depth && !g_hires && !(g_rs.tw_mask_x | g_rs.tw_mask_y)) {
         M.slot->use = ++g_use_clock;                     /* keep the LRU order of the texture page cache */
         g_memo_hits++;
         return;
@@ -724,6 +765,33 @@ static void setup_texture(int depth, int page, uint32_t clut)
 #undef M
 }
 
+/* Texture window (GP0(E2)) on the GE: u' = (u & ~M) | (O & M) with M = mask * 8, O = offset * 8. When M covers the
+ * high bits contiguously (M = 256 - W, W a power of two - the usual case: a tiled W x H piece of the page), that is
+ * the W-texel tile at (O & M) repeated: the GE samples a W x H texture whose base is the tile's origin in the cached
+ * 256x256 page (buffer width 256) and wraps u mod W itself (GU_REPEAT). The base must be 16-byte aligned.
+ * Returns 0 for windows the GE cannot do (software rasterizer); log2 sizes in *lw / *lh, byte offset in *off. */
+static int tw_axis(int mask, int offset, int *lg, int *o)
+{
+    int m = (mask & 31) * 8;
+    if (!m) { *lg = 8; *o = 0; return 1; }
+    int low = m & -m;
+    if (m + low != 256) return 0;                    /* not a contiguous high-bit mask */
+    *lg = __builtin_ctz((unsigned)low);
+    *o = (offset * 8) & m;
+    return 1;
+}
+int g_tw_ge_on = 1;   /* settings.txt tw_ge=0: all texture windows through the software rasterizer */
+static int tw_geom(int depth, int *lw, int *lh, int *off)
+{
+    int ox, oy;
+    if (!g_tw_ge_on) return 0;
+    if (!tw_axis(g_rs.tw_mask_x, g_rs.tw_off_x, lw, &ox) || !tw_axis(g_rs.tw_mask_y, g_rs.tw_off_y, lh, &oy)) return 0;
+    if (*lw < 4 || *lh < 4) return 0;               /* tiny tiles: software (keeps the GE on sizes >= 16) */
+    *off = oy * (depth ? 256 : 128) + (depth ? ox : ox / 2);
+    return (*off & 15) == 0;
+}
+uint32_t g_tw_ge;   /* primitives with a texture window drawn by the GE (statistics) */
+
 static void setup_texture_full(int depth, int page, uint32_t clut)
 {
     if (g_bench_stage == 7) return;
@@ -732,11 +800,16 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
     const uint8_t *buf = tex_page(depth, (page & 15) * 64, ((page >> 4) & 1) * 256);
     if (g_bench_stage == 9) return;
     if (S.clut != cl) { sceGuClutLoad(depth ? 32 : 2, cl); S.clut = cl; }
-    if (S.tex_ptr != (uintptr_t)buf || S.tex_psm != depth) {
+    int lw = 8, lh = 8, off = 0;
+    if ((g_rs.tw_mask_x || g_rs.tw_mask_y) && tw_geom(depth, &lw, &lh, &off)) g_tw_ge++;
+    /* tex_psm: depth, plus the window size for windowed textures (then never equal to depth: the memo in
+     * setup_texture misses and the next unwindowed primitive sets the full page again) */
+    int psm = depth | ((8 - lw) << 2) | ((8 - lh) << 6);
+    if (S.tex_ptr != (uintptr_t)(buf + off) || S.tex_psm != psm) {
         sceGuTexMode(depth ? GU_PSM_T8 : GU_PSM_T4, 0, 0, 0);
-        sceGuTexImage(0, 256, 256, 256, buf);
-        S.tex_ptr = (uintptr_t)buf;
-        S.tex_psm = depth;
+        sceGuTexImage(0, 1 << lw, 1 << lh, 256, buf + off);
+        S.tex_ptr = (uintptr_t)(buf + off);
+        S.tex_psm = psm;
     }
 }
 
@@ -1089,7 +1162,10 @@ static int needs_sw(int tex, int depth)
 {
     extern int g_cur_gour;
     int sw8 = g_sw8 == 1 || (g_sw8 == 2 && g_cur_gour) || (g_sw8 == 3 && !g_cur_gour);
-    return tex && (depth >= 2 || g_rs.tw_mask_x || g_rs.tw_mask_y || (sw8 && depth == 1));
+    if (!tex) return 0;
+    if (depth >= 2 || (sw8 && depth == 1)) return 1;
+    int lw, lh, off;
+    return (g_rs.tw_mask_x || g_rs.tw_mask_y) && !tw_geom(depth, &lw, &lh, &off);
 }
 
 static void mirror(int x, int y, int w, int h);
@@ -1105,10 +1181,18 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     if (needs_sw(tex, depth) && sw) {
         g_sync_why = 8;
         ge_sync();
-        if (g_vshadow && g_ge_drawn_any) {           /* the software rasterizer reads textures and the frame */
-            ge_pull(0, 0, 1024, 512);
-            memset(g_ge_drawn, 0, sizeof g_ge_drawn);
-            g_ge_drawn_any = 0;
+        g_sw_why[depth >= 2 ? 0 : (g_rs.tw_mask_x || g_rs.tw_mask_y) ? 1 : 2]++;
+        if (g_vshadow && g_ge_drawn_any) {
+            /* the software rasterizer reads the texture page, the CLUT and the drawing area under the primitive
+             * (blending, mask check): only their stale blocks come back from the GE (the whole 1 MB VRAM per
+             * primitive cost ~7 ms on the ME - 3 fps in race scenes with ~20 such primitives per frame) */
+            int tx = (page & 15) * 64, ty = ((page >> 4) & 1) * 256, tw = 64 << depth;
+            int clx = (int)(clut & 0x3F) * 16, cly = (int)(clut >> 6) & 0x1FF;
+            int r[4][4] = {{box[0], box[1], box[2], box[3]},
+                           {tx, ty, tx + (tw > 256 ? 256 : tw) - 1, ty + 255},
+                           {0, ty, tx + tw - 1 - 1024, ty + 255},                   /* page past x 1023 wraps */
+                           {clx, cly, clx + (depth ? 255 : 15), cly}};
+            g_sw_blocks += (uint32_t)pull_rects((const int (*)[4])r, depth < 2 ? 4 : 3);
         }
         sw(w);
         touch(box[0], box[1], box[2], box[3], 0);
@@ -1513,6 +1597,7 @@ static void draw_fps_v(int buf, int value)
 /* main CPU service thread (me.c): fps digits with the value the ME computed, display swap */
 static void draw_fps(int buf) { draw_fps_v(buf, g_fps_value); }
 void ge_draw_fps_digits(int buf, int value) { draw_fps_v(buf, value); }   /* writes no ME data */
+int ge_fps_value(void) { return ME_UC(g_fps_value); }   /* statistics (gpuvbl.c), may be a second old */
 void ge_display_buffer_set(int show)
 {
     sceDisplaySetFrameBuf((void *)(EDRAM + FB_OFF(show)), 512, PSP_DISPLAY_PIXEL_FORMAT_5551, PSP_DISPLAY_SETBUF_NEXTFRAME);

@@ -174,7 +174,10 @@ static void rtp(PsxCpu *c, int n, int sf, int lm, int last)
     }
     push_sz(c, m3 >> 12);
     uint32_t q = divide(C[H] & 0xFFFF, D[SZ3]);
-    int64_t px = M(q, (int16_t)D[IR1]);
+    /* 16:9 (settings.txt widescreen=1): projected x squeezed to 3/4 around the screen centre (OFX), the picture is
+     * stretched to the full 480-pixel screen at presentation - the GTE widescreen method (as DuckStation's hack): no
+     * game patch, but the game still culls with its 4:3 view, so objects can appear late at the side edges */
+    int64_t px = M(q, g_widescreen ? (int16_t)D[IR1] * 3 / 4 : (int16_t)D[IR1]);
     int64_t sx = px + (int32_t)C[OFX];
     int64_t sy = M(q, (int16_t)D[IR2]) + (int32_t)C[OFY];
     set_mac0(c, sx); set_mac0(c, sy);

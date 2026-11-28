@@ -133,8 +133,10 @@ void gpu_present(void)
     if (++frame % 120 == 0) {
         {
             extern uint32_t g_pace_hist[5];
-            logf_("pacing: lists after 1/2/3/4+ vblanks: %u %u %u %u\n", (unsigned)g_pace_hist[1],
-                  (unsigned)g_pace_hist[2], (unsigned)g_pace_hist[3], (unsigned)g_pace_hist[4]);
+            extern int ge_fps_value(void);
+            logf_("pacing: fps %d, lists after 1/2/3/4+ vblanks: %u %u %u %u\n", ge_fps_value(),
+                  (unsigned)g_pace_hist[1], (unsigned)g_pace_hist[2], (unsigned)g_pace_hist[3],
+                  (unsigned)g_pace_hist[4]);
             memset(g_pace_hist, 0, sizeof(uint32_t) * 5);
         }
         logf_("frame work (ms, VSync wait excluded) <20/<25/<30/<33/<40/<50/50+: %u %u %u %u %u %u %u, max %u\n",

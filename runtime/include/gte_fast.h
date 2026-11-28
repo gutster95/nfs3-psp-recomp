@@ -217,7 +217,7 @@ RT_INLINE void gtef_rtp1(PsxCpu *c, int n, int lm, int last, uint32_t *flag)
     }
     uint32_t q = gtef_divide(C[26] & 0xFFFF, D[19], flag);
     int32_t xh, yh; uint32_t xl, yl;
-    gtef_madd_hl((int32_t)q, ir1, (int32_t)C[24], &xh, &xl);
+    gtef_madd_hl((int32_t)q, g_widescreen ? ir1 * 3 / 4 : ir1, (int32_t)C[24], &xh, &xl);   /* 16:9: gte.c */
     gtef_madd_hl((int32_t)q, ir2, (int32_t)C[25], &yh, &yl);
     gtef_mac0_hl(c, xh, xl, flag);
     gtef_mac0_hl(c, yh, yl, flag);
@@ -272,7 +272,7 @@ RT_INLINE void gtef_rtp(PsxCpu *c, int n, int sf, int lm, int last, uint32_t *fl
         D[16] = D[17]; D[17] = D[18]; D[18] = D[19]; D[19] = (uint32_t)v;
     }
     uint32_t q = gtef_divide(C[26] & 0xFFFF, D[19], flag);
-    int64_t px = (int64_t)(int32_t)q * (int16_t)D[9];
+    int64_t px = (int64_t)(int32_t)q * (g_widescreen ? (int16_t)D[9] * 3 / 4 : (int16_t)D[9]);   /* 16:9: gte.c */
     int64_t sx = px + (int32_t)C[24];
     int64_t sy = (int64_t)(int32_t)q * (int16_t)D[10] + (int32_t)C[25];
     gtef_mac0(c, sx, flag);

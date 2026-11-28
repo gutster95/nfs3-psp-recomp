@@ -33,8 +33,9 @@ sh_ "./nfs3psp.prx" | head -3
 sleep "$SECS"
 rm -f "$PROJ/build/psp-last-nfs3log.txt"
 cp "$ROOT/nfs3log.txt" "$PROJ/build/psp-last-nfs3log.txt" || echo "psp-run: no nfs3log.txt - the game did not start (PSPLink?)" >&2
-grep -E "gpu: vblank|^profile|game code|FATAL|syncs by reason|overlay load" "$ROOT/nfs3log.txt" | tail -40
-# race frame rate: display lists per second over the stats lines of the attract race (prims > 20000)
-awk '/^gpu: vblank/ { for (i = 1; i <= NF; i++) { if ($i == "took") ms = $(i+1); if ($i == "display" && $(i+1) == "lists,") dl = $(i-1); if ($i == "prims") pr = $(i-1) }
-     if (pr > 20000) { tms += ms; tdl += dl; n++ } }
-     END { if (n) printf "RACE: %.1f fps over %d samples\n", tdl * 1000 / tms, n }' "$ROOT/nfs3log.txt"
+grep -E "gpu: vblank|^profile|FATAL|^pacing|^me: |^idle" "$ROOT/nfs3log.txt" | tail -30
+# race frame rate: the presented frames per second ("pacing: fps") of the 2-s windows with more than 40000
+# primitives (race scenes; the front end draws far fewer), min / average / max
+awk '/^gpu: vblank/ { pr = 0; for (i = 1; i <= NF; i++) if ($i == "prims") pr = $(i-1) }
+     /^pacing: fps/ { f = $3 + 0; if (pr > 40000 && f > 0) { s += f; n++; if (!mn || f < mn) mn = f; if (f > mx) mx = f } }
+     END { if (n) printf "RACE: %.1f fps average (min %d, max %d) over %d samples\n", s / n, mn, mx, n }' "$ROOT/nfs3log.txt"

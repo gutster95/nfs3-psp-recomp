@@ -455,6 +455,15 @@ stats:
               (unsigned)g_ge_prims, (unsigned)g_ge_pgxp, (unsigned)g_ge_sw_prims, (unsigned)g_ge_tex_uploads,
               (unsigned)g_ge_syncs);
         {
+            extern uint32_t g_sw_why[3], g_sw_blocks, g_tw_ge;
+            logf_("software prims in 2 s: %u 15-bit, %u texture window, %u sw8; %u blocks pulled; "
+                  "%u texture window prims on the GE\n",
+                  (unsigned)ME_UC(g_sw_why[0]), (unsigned)ME_UC(g_sw_why[1]), (unsigned)ME_UC(g_sw_why[2]),
+                  (unsigned)ME_UC(g_sw_blocks), (unsigned)ME_UC(g_tw_ge));
+            ME_UC(g_sw_why[0]) = ME_UC(g_sw_why[1]) = ME_UC(g_sw_why[2]) = ME_UC(g_sw_blocks) = 0;
+            ME_UC(g_tw_ge) = 0;
+        }
+        {
             extern uint32_t g_sync_stats[16], g_sync_us[16];
             static uint32_t last[16];
             uint32_t d[16];
