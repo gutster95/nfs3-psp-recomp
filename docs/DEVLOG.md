@@ -190,3 +190,23 @@
   effect. Both runs ~5 fps below the 52.5 run before the PSPLink priority change; PSPLink now takes CPU time for
   the log whenever it wants (does not apply when started from the memory stick).
 - The NFS3PSP folder was gone from the memory stick (ms0:) again; PSPLink runs read the pack over USB.
+
+## 2026-11-28 - Hi-res on the PSP: flicker, speed, triple buffering
+- Flicker in hi-res: 95% of the primitives went into the PSP buffer on screen. NFS3 switches the display to the
+  finished picture (GP1(05)) and right away draws the next one into the old buffer; the runtime presented a
+  vblank later. Now a display switch presents at once (hi-res), and bind() waits for the PSP vblank before
+  drawing into the old buffer: no primitive into the buffer on screen, clean screenshots - but 30 fps locked.
+- Triple buffering: frames own a PSP buffer (Frame.buf, 0-2); a 3D picture whose buffer is still on screen (or
+  pending) moves to the third buffer instead of waiting. 3D detection (GTE vertex marks) now also in 4:3 hi-res
+  (it only ran with widescreen, so the move never happened).
+- 4:3 picture 362 columns (59-421): whole-pixel edges; at 363 both edges sat at x.5 and flickered.
+- Game speed: in races the game polls only ~85 times a second (GPU path on the main CPU, no polls inside); one
+  timer tick per poll ran the 128 Hz clock at ~60% (the user noticed). All due ticks are now delivered per poll
+  (up to 32): race clock 20.23 s in 20.17 s, 255-258 ticks per 2 s, none dropped. The fps numbers measured
+  since me_gpu=0 were too high (the slowed game simulated less per frame).
+- 1x frame pass in hi-res: NFS3 reads a whole displayed frame now and then (pause screen background); the 1x pass
+  stayed on for good after the first read, now it turns off 4 s after the last read.
+- The "gpu: vblank" statistics counted the extra hi-res presents (looked like 120 Hz vblanks); fixed.
+- PSPLink: psp-run.sh ends the game after each run (left running, the USB link died later and the next run had no
+  PSPLink). usbhostfs_pc output goes to build/usbhostfs.log.
+- Race fps (gas script, correct game speed): 1x 40-59 (avg ~50); hi-res 28-54 (avg ~38).

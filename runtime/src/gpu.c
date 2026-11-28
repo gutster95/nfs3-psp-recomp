@@ -30,6 +30,7 @@ static int g_xfer_dir;               /* 0 none, 1 CPU->VRAM, 2 VRAM->CPU */
 static int g_xx, g_xy, g_xw, g_xh, g_xi;
 
 static uint32_t g_disp_x, g_disp_y, g_disp_mode, g_hrange = 0xC60260, g_vrange = 0x3FC10;
+static int g_present_extra;   /* gpu_present_core called at a display switch, not at a vblank (hi-res) */
 static uint32_t g_status = 0x14802000u;
 static uint32_t g_draw_mode;
 static uint32_t g_prims, g_prims_frame;
@@ -389,7 +390,7 @@ void gpu_gp1(uint32_t v)
          * takes effect at the PSP's vblank, and bind() waits for it before drawing into the old buffer. */
         extern int g_hires;
         extern void gpu_present_core(void);
-        if (g_hires && (g_disp_x != ox || g_disp_y != oy)) gpu_present_core();
+        if (g_hires && (g_disp_x != ox || g_disp_y != oy)) { g_present_extra = 1; gpu_present_core(); g_present_extra = 0; }
         break;
     }
     case 0x06: g_hrange = v & 0xFFFFFF; break;
@@ -448,7 +449,7 @@ void gpu_present_core(void)
     sceDisplaySetFrameBuf((void *)0x04188000, 512, PSP_DISPLAY_PIXEL_FORMAT_5551, PSP_DISPLAY_SETBUF_NEXTFRAME);
 stats:
     if (frame == 100 || frame == 1000 || frame == 2000) g_log_prims = 24;
-    if (++frame % 120 == 0) {
+    if (!g_present_extra && ++frame % 120 == 0) {   /* statistics per 120 vblanks (not the extra hi-res presents) */
         extern uint32_t g_gpu_lists;
         extern uint64_t g_gpu_us;
         uint32_t gpu_lists = ME_UC(g_gpu_lists);

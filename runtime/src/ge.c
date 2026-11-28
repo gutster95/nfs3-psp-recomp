@@ -840,21 +840,34 @@ typedef struct {
 static Frame g_frames[2];
 static int g_frame_gen;   /* bumped whenever a frame's mapping changes */
 
-/* Displayed frames are drawn into PS1 VRAM (1x) as well only once the game reads them (as a texture, by a VRAM
- * copy or a CPU readback); until then the 1x pass of frame primitives is skipped - about half the GE work. */
-int g_frames_read;
+/* Displayed frames are drawn into PS1 VRAM (1x) as well only while the game reads them (as a texture, by a VRAM
+ * copy or a CPU readback); otherwise the 1x pass of frame primitives is skipped - about half the GE work. NFS3
+ * reads a whole frame now and then (the pause screen's background): the 1x pass stays on for 4 s after the last
+ * read (it stayed on for good before). */
+int g_frames_read;                 /* the 1x pass is on */
+static uint32_t g_frames_read_vb;  /* vblank of the last read */
 int g_frames_forced;   /* settings.txt frames1x=1: always draw frame primitives into PS1 VRAM too (debug) */
 
 void ge_note_read(int x, int y, int w, int h)
 {
-    if (g_frames_read || !g_hires) return;
+    if (!g_hires) return;
     for (int k = 0; k < 2; k++) {
         const Frame *f = &g_frames[k];
         if (f->used && x < f->x + f->w && x + w > f->x && y < f->y + f->h && y + h > f->y) {
-            g_frames_read = 1;
-            logf_("ge: game reads a displayed frame (%d,%d %dx%d): 1x frame rendering enabled\n", x, y, w, h);
+            g_frames_read_vb = ME_UC(g_vblank_count);
+            if (!g_frames_read) {
+                g_frames_read = 1;
+                logf_("ge: game reads a displayed frame (%d,%d %dx%d): 1x frame rendering on\n", x, y, w, h);
+            }
             return;
         }
+    }
+}
+static void frames_read_decay(void)   /* ge_present */
+{
+    if (g_frames_read && ME_UC(g_vblank_count) - g_frames_read_vb > 240) {
+        g_frames_read = 0;
+        logf_("ge: no frame reads for 4 s: 1x frame rendering off\n");
     }
 }
 
@@ -950,8 +963,9 @@ static void wait_scanout_done(int target)
         if (sceDisplayGetVcount() == (unsigned)g_swap_vcount) {
             uint64_t t = now_us();
             sceDisplayWaitVblankStart();
-            g_vblank_sync_us = now_us();      /* re-phase the emulated vblank (core.c), as in present_scaled */
-            g_wait_us[0] += g_vblank_sync_us - t; g_wait_n[0]++;
+            /* no re-phase of the emulated vblank here (unlike present_scaled): this wait happens while the game
+             * draws, and re-phasing from it ran NFS3's vblanks at ~120 Hz in hi-res */
+            g_wait_us[0] += now_us() - t; g_wait_n[0]++;
         }
         g_prev_shown = -1;
     }
@@ -1709,6 +1723,7 @@ static void apply_swap(void)
 void ge_present(int dx, int dy, int w, int h, int blank)
 {
     PHASE_BEGIN(PH_PRESENT);
+    frames_read_decay();
     int k = blank ? -1 : frame_for_display(dx, dy, w, h);
     int show;
     if (k >= 0 && g_frames[k].drawn) {
