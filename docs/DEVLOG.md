@@ -64,3 +64,22 @@
   bug; the "correct" software-path screenshots were taken during the intro fly-over. Lesson: compare frames of the
   same game moment (lap clock / camera), not the same vsync.
 - Kept: settings.txt sw8=1/2/3 (8-bit textured polygons, all/gouraud/flat, through the software rasterizer).
+
+## 2026-11-28 - GT2 leftovers removed, own EBOOT
+- Everything inherited from the GT2 port that only made sense there is gone: the start-menu launcher (Simulation /
+  Arcade PRXs), the Arcade pack (GT2A.PAK), GT2's game patches (16:9 view windows, near-plane clipper
+  widescreen.c, 60 fps frame stepping, car/track LOD, mirror/smoke switch), the race HUD squeeze / deferred HUD of
+  the 16:9 mode (it keyed on GT2's ordering table layout and could misfire in NFS3's front end, which also runs as
+  overlay 0), the race button remap and d-pad shifting (they were on by default and keyed on GT2's race HUD), the
+  memory card fast path (GT2's card task), the kanji ROM loader (Japanese GT2), the GT2 profile derivation
+  (derive.py, sigmap.py), freeze-hunt and Media Engine probe programs, the GT2 save tool.
+- Renamed: runtime header nfs3rt.h, macros NFS3_*, CMake target / PRX nfs3psp, pack magic NFS3PAK1 (existing packs
+  patched in place: 8 header bytes), work dirs /root/nfs3build, /root/nfs3pgo.
+- 16:9 (settings.txt widescreen=1) now only stretches the picture and is off by default: NFS3 has no view window
+  patch yet.
+- EBOOT: title "Need for Speed III: Hot Pursuit", own XMB icon/background and save icon (scripts/make_eboot_images.py,
+  own artwork, no game assets; Images/icon.png / background.* of the user are used when present).
+- Settings menu (L+R+SELECT): FPS/CPU counter and L/R mapping only.
+- PPSSPP, PSPLink shell and PCSX-Redux copied into tools/ (ignored): the project no longer reaches into ../GT2 Port.
+- docs/ARCHITECTURE.md rewritten as a self-contained description.
+- PPSSPP check with build/input-skip.txt: front end -> race as before (~85k primitives per 120 vblanks).

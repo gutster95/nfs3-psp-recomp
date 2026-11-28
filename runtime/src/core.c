@@ -12,7 +12,7 @@
 #include "prof.h"
 #include "me.h"
 
-/* fixed address: no pointer load per access; guard areas around it for base + offset accesses (gt2rt.h) */
+/* fixed address: no pointer load per access; guard areas around it for base + offset accesses (nfs3rt.h) */
 uint8_t g_ram_mem[RAM_GUARD_LO + PSX_RAM_SIZE + RAM_GUARD_HI] __attribute__((aligned(65536)));
 __asm__(".globl g_ram\n.set g_ram, g_ram_mem + 0x8000");
 _Static_assert(RAM_GUARD_LO == 0x8000, "g_ram symbol offset");
@@ -26,9 +26,8 @@ int g_cur_overlay = -1;
 
 #define OVL_LO 0x80010000u
 
-/* One build per disc profile (src/gt2psp/profiles.py): Simulation Mode (generated/), Arcade Mode (generated/arcade/,
- * symbols with the prefix "a"), other builds of the discs (GT2 Plus, ...). The disc's constants come from the
- * generated game.h. The launcher (runtime/launcher) starts one of the two PRXs (Simulation / Arcade). */
+/* One build per disc profile (src/nfs3psp/profiles.py: USA, Europe). The disc's constants come from the generated
+ * game.h. */
 typedef struct {
     const ModuleTable *mods;               /* resident, boot, ovl0..ovl5 (see program.py) */
     uint32_t ovl_hi;                       /* end of the overlay window = start of the resident code */
@@ -38,17 +37,16 @@ typedef struct {
     const int *num_resume_inside;
     const unsigned char *resume_inside_mod;   /* module (mods index) of each resume point: overlays share addresses */
 } Game;
-extern const ModuleTable GT2_MODULES[];
-#if GT2_HAS_RESUME_INSIDE
-extern const FuncEntry GT2_RESUME_INSIDE[];
-extern const int GT2_NUM_RESUME_INSIDE;
-extern const unsigned char GT2_RESUME_INSIDE_MOD[];
-static const Game G_[1] = {{GT2_MODULES, GT2_OVL_HI, GT2_OVL_TABLE, GT2_ENTRY, GT2_RESUME_INSIDE,
-                            &GT2_NUM_RESUME_INSIDE, GT2_RESUME_INSIDE_MOD}};
+extern const ModuleTable NFS3_MODULES[];
+#if NFS3_HAS_RESUME_INSIDE
+extern const FuncEntry NFS3_RESUME_INSIDE[];
+extern const int NFS3_NUM_RESUME_INSIDE;
+extern const unsigned char NFS3_RESUME_INSIDE_MOD[];
+static const Game G_[1] = {{NFS3_MODULES, NFS3_OVL_HI, NFS3_OVL_TABLE, NFS3_ENTRY, NFS3_RESUME_INSIDE,
+                            &NFS3_NUM_RESUME_INSIDE, NFS3_RESUME_INSIDE_MOD}};
 #else
-static const Game G_[1] = {{GT2_MODULES, GT2_OVL_HI, GT2_OVL_TABLE, GT2_ENTRY, 0, 0, 0}};
+static const Game G_[1] = {{NFS3_MODULES, NFS3_OVL_HI, NFS3_OVL_TABLE, NFS3_ENTRY, 0, 0, 0}};
 #endif
-int g_game = GT2_KIND_ARC ? GAME_ARC : GAME_SIM;
 
 static RecompFunc find_in(int mod, uint32_t addr)
 {
@@ -130,7 +128,7 @@ void hle_longjmp(PsxCpu *c)
     static const int regs[12] = {31, 29, 30, 16, 17, 18, 19, 20, 21, 22, 23, 28};
     for (int i = 0; i < 12; i++) c->r[regs[i]] = mem_r32(b + 4 * i);
     c->r[2] = c->r[5];
-    static int logged;   /* the Arcade menus switch tasks with longjmp several times per frame */
+    static int logged;
     if (logged < 40) {
         logged++;
         logf_("longjmp buf=%08x -> ra=%08x v0=%08x sp=%08x\n", (unsigned)b, (unsigned)c->r[31],
@@ -176,8 +174,8 @@ void run_program(PsxCpu *c)
 uint32_t g_overlay_loads;   /* bumped by every overlay load (gpu.c race work statistics) */
 static void overlay_load(PsxCpu *c, void (*impl)(PsxCpu *c))
 {
-#ifdef GT2_OVL_FIXED
-    int n = GT2_OVL_FIXED;                  /* NFS3: the loader takes no number (FRONT.BIN) */
+#ifdef NFS3_OVL_FIXED
+    int n = NFS3_OVL_FIXED;                  /* NFS3: the loader takes no number (FRONT.BIN) */
     logf_("overlay load %d at vblank %u\n", n, (unsigned)g_vblank_count);
 #else
     int n = (int)c->r[4];
@@ -188,7 +186,7 @@ static void overlay_load(PsxCpu *c, void (*impl)(PsxCpu *c))
     g_cur_overlay = n;
     g_overlay_loads++;
 }
-void GT2_OVL_LOADER(PsxCpu *c) { overlay_load(c, GT2_OVL_LOADER_IMPL); }
+void NFS3_OVL_LOADER(PsxCpu *c) { overlay_load(c, NFS3_OVL_LOADER_IMPL); }
 
 /* ---- time & interrupts ---------------------------------------------------------------------------------- */
 
@@ -302,7 +300,7 @@ void rt_poll(PsxCpu *c)
     if (g_quit) for (;;) sceKernelDelayThread(100000);   /* quitting (main.c quit_game): park the game thread */
     g_poll_budget = POLL_INTERVAL;
     g_n_polls++;
-#ifdef GT2_SPIN_FIND
+#ifdef NFS3_SPIN_FIND
     {   /* debug (trace builds): report functions that loop on rt_poll without calling anything (wait loops) */
         static uint32_t lastpos, same, logged[16];
         if (g_trace_pos == lastpos) {
@@ -352,7 +350,7 @@ void rt_poll(PsxCpu *c)
             logf_("trace distinct:%s\n", line);
         }
     }
-#ifdef GT2_POLL_FN
+#ifdef NFS3_POLL_FN
     /* profiling: where the time inside rt_poll goes (cd, ME service, vblank device work, IRQ handlers, events) */
     static uint64_t pt[5], pnext;
     uint64_t t0 = t, t1;
@@ -369,14 +367,14 @@ void rt_poll(PsxCpu *c)
     }
     PT_(1);
     if (t >= g_next_vblank) {
-        g_next_vblank = (g_next_vblank && t - g_next_vblank < 100000) ? g_next_vblank + GT2_VBLANK_US
-                                                                       : t + GT2_VBLANK_US;
+        g_next_vblank = (g_next_vblank && t - g_next_vblank < 100000) ? g_next_vblank + NFS3_VBLANK_US
+                                                                       : t + NFS3_VBLANK_US;
         g_vblank_sync_us = 0;
         io_vblank();
         extern void menu_poll(void);
         if (!g_in_irq) menu_poll();               /* L+R+SELECT: settings menu (pauses the game here) */
         /* see ge.c present_scaled; a PAL game's 50 Hz vblank cannot follow the PSP's 59.94 Hz display */
-        if (g_vblank_sync_us && !GT2_PAL) g_next_vblank = g_vblank_sync_us + GT2_VBLANK_US - 1200;
+        if (g_vblank_sync_us && !NFS3_PAL) g_next_vblank = g_vblank_sync_us + NFS3_VBLANK_US - 1200;
     }
     PT_(2);
     {
@@ -389,7 +387,7 @@ void rt_poll(PsxCpu *c)
     if (!g_in_irq && g_irq_enabled) bios_poll_events(c);
     PT_(4);
 #undef PT_
-#ifdef GT2_POLL_FN
+#ifdef NFS3_POLL_FN
     if (t >= pnext) {
         pnext = t + 2000000;
         logf_("poll time (ms in 2 s): cd %u me %u vblank %u irq %u events %u\n", (unsigned)(pt[0] / 1000),

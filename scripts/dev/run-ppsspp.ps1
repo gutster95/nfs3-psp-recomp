@@ -1,12 +1,11 @@
 # Stage the EBOOT + data pack into PPSSPP's portable memstick, run for N seconds, show the log.
-# PPSSPP: tools\ppsspp (or the GT2 project's copy). Needs build\nfs3\EBOOT.PBP and build\NFS3.PAK.
+# PPSSPP: tools\ppsspp. Needs build\nfs3\EBOOT.PBP and build\NFS3.PAK.
 #   -Seconds N        run time
 #   -InputFile path   scripted input (input.txt: "<vblank> <button> <frames>" lines)
 # build\settings.txt is copied next to the EBOOT when present (PPSSPP: me_gpu=0).
 param([int]$Seconds = 15, [string]$InputFile = "")
 $proj = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $pp = Join-Path $proj "tools\ppsspp"
-if (-not (Test-Path $pp)) { $pp = Join-Path (Split-Path -Parent $proj) "GT2 Port\tools\ppsspp" }
 $g = Join-Path $pp "memstick\PSP\GAME\NFS3PSP"
 New-Item -ItemType Directory -Force $g | Out-Null
 Copy-Item (Join-Path $proj "build\nfs3\EBOOT.PBP") $g

@@ -2,7 +2,7 @@
 # Count calls to libgcc helpers (64-bit arithmetic, soft float conversions) per object file of the last build,
 # or list all call targets of one object: libcalls.sh [name-fragment]
 . /etc/profile.d/pspdev.sh
-cd /root/gt2build/CMakeFiles/gt2psp.dir
+cd /root/nfs3build/CMakeFiles/nfs3psp.dir
 if [ -n "${1:-}" ]; then
     f=$(find . -name "*$1*.obj" | head -1)
     psp-objdump -dr "$f" | grep -oE "R_MIPS_26\s+\S+" | awk '{print $2}' | sort | uniq -c | sort -rn | head -30

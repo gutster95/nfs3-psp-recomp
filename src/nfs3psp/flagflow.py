@@ -1,6 +1,6 @@
 """Whole-program liveness of the GTE FLAG register (cop2 control register 31).
 
-FLAG is computed by every GTE command, but GT2 reads it (cfc2 $31) in few places. RTPS/RTPT/MVMVA whose FLAG result
+FLAG is computed by every GTE command, but the game reads it (cfc2 $31) in few places. RTPS/RTPT/MVMVA whose FLAG result
 is never read get a fast path without the flag logic (runtime gte_fast.h gte_cmd_nf, ~20% cheaper).
 
 Backward liveness per function, with two summaries per function solved to a fixpoint over the whole program:
@@ -100,9 +100,9 @@ def _build(mod: str, im, start: int, end: int, falls_through: bool, resolve, key
 def analyze(mods, resolve_for, local: bool = True) -> dict[str, set[int]]:
     """{function symbol: set of GTE command pcs whose FLAG is dead}. resolve_for(mod)(target) -> symbol or None.
 
-    local=True (used): FLAG is assumed not to be live across calls and returns - GT2 reads it right after the GTE
+    local=True (used): FLAG is assumed not to be live across calls and returns - the game reads it right after the GTE
     command in the same function. The sound whole-program variant (local=False) finds almost nothing: dynamic calls
-    make every return live. The assumption is checked at run time by the GT2_FLAG_POISON build (gt2rt.h)."""
+    make every return live. The assumption is checked at run time by the NFS3_FLAG_POISON build (nfs3rt.h)."""
     from .recomp import sym
     funcs: dict[str, _Func] = {}
     for m in mods:

@@ -1,13 +1,12 @@
 #!/bin/bash
 # Run the current build on a real PSP through PSPLink (Git Bash on Windows).
 # Needs: PSP connected by USB with PSPLink running (libusb-win32 driver for "PSP Type B").
-# Host root (host0:/) = build/psp/PSP/GAME/NFS3PSP (NFS3.PAK + gt2psp.prx); the game's log is written there live.
+# Host root (host0:/) = build/psp/PSP/GAME/NFS3PSP (NFS3.PAK + nfs3psp.prx); the game's log is written there live.
 #   scripts/psp-run.sh [seconds] [input-script-file]
 # Leaves the game running; prints the log's statistics at the end. "scripts/psp-run.sh 0" only resets the PSP.
 set -u
 PROJ="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$PROJ/tools/downloads/pspsh-windows-3.2.1/x/psplinkusb-windows"
-[ -d "$TOOLS" ] || TOOLS="$PROJ/../GT2 Port/tools/downloads/pspsh-windows-3.2.1/x/psplinkusb-windows"
 ROOT="$PROJ/build/psp/PSP/GAME/NFS3PSP"
 SECS="${1:-60}"
 INPUT="${2:-}"
@@ -26,11 +25,11 @@ for i in $(seq 1 30); do
 done
 [ "$SECS" = 0 ] && exit 0
 
-cp "$PROJ/${GT2_PRX_DIR:-build/nfs3}/gt2psp.prx" "$ROOT/"
+cp "$PROJ/${NFS3_PRX_DIR:-build/nfs3}/nfs3psp.prx" "$ROOT/"
 rm -f "$ROOT/input.txt"
 [ -n "$INPUT" ] && cp "$INPUT" "$ROOT/input.txt"
 rm -f "$ROOT/nfs3log.txt"
-sh_ "./gt2psp.prx" | head -3
+sh_ "./nfs3psp.prx" | head -3
 sleep "$SECS"
 rm -f "$PROJ/build/psp-last-nfs3log.txt"
 cp "$ROOT/nfs3log.txt" "$PROJ/build/psp-last-nfs3log.txt" || echo "psp-run: no nfs3log.txt - the game did not start (PSPLink?)" >&2

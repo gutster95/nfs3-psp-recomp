@@ -1,5 +1,5 @@
-#ifndef GT2_MDEC_H
-#define GT2_MDEC_H
+#ifndef NFS3_MDEC_H
+#define NFS3_MDEC_H
 #include <stdint.h>
 
 void mdec_reset(void);

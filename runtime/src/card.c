@@ -1,9 +1,8 @@
 /* Memory card in slot 1: a 128 KB card image (standard raw .mcd layout, 1024 sectors of 128 bytes) kept in RAM and
  * stored as a PSP save through the system's save data utility (savedata.c): it appears in the XMB under Saved
- * Data. A missing save means a freshly formatted card. An old GT2CARD1.MCD next to the EBOOT (earlier builds) is
- * taken over once.
+ * Data. A missing save means a freshly formatted card.
  *
- * GT2 only uses the BIOS's raw sector functions and builds its own file handling on top:
+ * The BIOS's raw sector functions (NFS3 uses the BIOS card file system on top of them, cardfs.c):
  *   _card_info(port)               A0:AB  -> SwCARD event (IOE: card present, TIMEOUT: no card)
  *   _card_read(port, sector, dst)  B0:4F  -> HwCARD event when done
  *   _card_write(port, sector, src) B0:4E  -> HwCARD event when done (src = 0: "_new_card" acknowledge)
@@ -24,7 +23,6 @@
 
 static uint8_t g_img[SECTOR * SECTORS];
 static int g_present;
-static char g_path[320];
 
 static void checksum(uint8_t *f)
 {
@@ -96,17 +94,6 @@ void card_init(void)
     int have = savedata_load(g_img);
     if (card_import(have)) return;
     if (have) { logf_("card: loaded from PSP save data\n"); return; }
-    snprintf(g_path, sizeof g_path, "%sGT2CARD1.MCD", g_basedir);   /* card file of earlier builds */
-    FILE *f = fopen(g_path, "rb");
-    if (f) {
-        size_t n = fread(g_img, 1, sizeof g_img, f);
-        fclose(f);
-        if (n == sizeof g_img) {
-            logf_("card: took over %s, it is saved as PSP save data from now on (the file can be deleted)\n", g_path);
-            savedata_written();
-            return;
-        }
-    }
     format();
     logf_("card: no save yet - new formatted card\n");
 }
@@ -138,7 +125,6 @@ uint8_t *card_image(void) { return g_img; }
 static int slot1(uint32_t port) { return (port & 0x30) == 0 && g_present; }
 
 static int g_log_ops = 64;   /* log the first card operations */
-int g_card_last_write;       /* the last sector operation was a write (bios.c card fast path) */
 
 uint32_t card_info(uint32_t port)
 {
@@ -152,7 +138,6 @@ uint32_t card_read(uint32_t port, uint32_t sector, uint32_t dst)
     if (g_log_ops > 0) { g_log_ops--; logf_("card: read(port %02x, sector %u)\n", (unsigned)port, (unsigned)sector); }
     if (!slot1(port) || sector >= SECTORS) { bios_event_later(HW_CARD, EV_TIMEOUT); return 1; }
     card_span(0);
-    g_card_last_write = 0;
     for (int i = 0; i < SECTOR; i++) mem_w8(dst + i, g_img[sector * SECTOR + i]);
     bios_event_later(HW_CARD, EV_IOE);
     return 1;
@@ -163,7 +148,6 @@ uint32_t card_write(uint32_t port, uint32_t sector, uint32_t src)
     if (g_log_ops > 0) { g_log_ops--; logf_("card: write(port %02x, sector %u, src %08x)\n", (unsigned)port, (unsigned)sector, (unsigned)src); }
     if (!slot1(port) || sector >= SECTORS) { bios_event_later(HW_CARD, EV_TIMEOUT); return 1; }
     if (src) card_span(1);
-    g_card_last_write = 1;
     if (src) {                                     /* src = 0: _new_card() acknowledge, nothing is written */
         for (int i = 0; i < SECTOR; i++) g_img[sector * SECTOR + i] = (uint8_t)mem_r8(src + i);
         savedata_written();

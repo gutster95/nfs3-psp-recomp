@@ -1,4 +1,4 @@
-/* Inline fast paths for the most frequent GTE commands (included by gt2rt.h).
+/* Inline fast paths for the most frequent GTE commands (included by nfs3rt.h).
  *
  * The command word is a constant at every call site in the generated code, so after inlining the compiler folds the
  * decoding (sf, lm, matrix, vector, translation) away and keeps only the arithmetic for that one variant. Semantics
@@ -9,14 +9,14 @@ void gte_cmd_slow(PsxCpu *c, uint32_t insn);
 
 #define GTE_FLAG_ERR 0x7F87E000u
 
-GT2_INLINE int32_t gtef_mat(const PsxCpu *c, int base, int row, int col)
+RT_INLINE int32_t gtef_mat(const PsxCpu *c, int base, int row, int col)
 {
     int idx = row * 3 + col;
     uint32_t w = c->gte_ctrl[base + idx / 2];
     return (idx & 1) ? (int16_t)(w >> 16) : (int16_t)(w & 0xFFFF);
 }
 
-GT2_INLINE void gtef_mac_ir(PsxCpu *c, int i, int64_t v, int sf, int lm, uint32_t *flag)
+RT_INLINE void gtef_mac_ir(PsxCpu *c, int i, int64_t v, int sf, int lm, uint32_t *flag)
 {
     if (v > 0x7FFFFFFFFFFLL) *flag |= 1u << (31 - i);
     else if (v < -0x80000000000LL) *flag |= 1u << (28 - i);
@@ -33,7 +33,7 @@ GT2_INLINE void gtef_mac_ir(PsxCpu *c, int i, int64_t v, int sf, int lm, uint32_
  * S, the sum of three 16x16-bit products, fits in 34 bits; one mult/madd/madd chain in HI/LO computes it (the
  * compiler interleaved the three int64 sums and shuffled HI/LO through registers: ~330 cycles per RTPS). The 44-bit
  * MAC overflow is exactly the signed overflow of the 32-bit T + (S >> 12). */
-GT2_INLINE int32_t gtef_dot3(int32_t a, int32_t x, int32_t b, int32_t y, int32_t d, int32_t z)
+RT_INLINE int32_t gtef_dot3(int32_t a, int32_t x, int32_t b, int32_t y, int32_t d, int32_t z)
 {
 #ifdef __psp__
     int32_t hi; uint32_t lo;
@@ -46,7 +46,7 @@ GT2_INLINE int32_t gtef_dot3(int32_t a, int32_t x, int32_t b, int32_t y, int32_t
 }
 
 /* T + S12 as MAC1-3 with sf = 1; sets the MAC overflow flag bits like gtef_mac_ir. ovf: -1/0/+1 (the 64-bit sign) */
-GT2_INLINE int32_t gtef_mac1(int i, int32_t t, int32_t s12, uint32_t *flag, int *ovf)
+RT_INLINE int32_t gtef_mac1(int i, int32_t t, int32_t s12, uint32_t *flag, int *ovf)
 {
     int32_t v = (int32_t)((uint32_t)t + (uint32_t)s12);
     *ovf = 0;
@@ -57,13 +57,13 @@ GT2_INLINE int32_t gtef_mac1(int i, int32_t t, int32_t s12, uint32_t *flag, int 
 }
 
 /* Saturations without branches (Allegrex min/max): the flag code was a third of RTPT's time, mostly taken branches. */
-GT2_INLINE int32_t gtef_clamp(int32_t v, int32_t lo, int32_t hi)
+RT_INLINE int32_t gtef_clamp(int32_t v, int32_t lo, int32_t hi)
 {
     int32_t r = v < lo ? lo : v;
     return r > hi ? hi : r;
 }
 
-GT2_INLINE int32_t gtef_ir(int i, int32_t m, int lm, uint32_t *flag)
+RT_INLINE int32_t gtef_ir(int i, int32_t m, int lm, uint32_t *flag)
 {
     int32_t s = gtef_clamp(m, lm ? 0 : -0x8000, 0x7FFF);
     *flag |= (uint32_t)(s != m) << (25 - i);
@@ -71,7 +71,7 @@ GT2_INLINE int32_t gtef_ir(int i, int32_t m, int lm, uint32_t *flag)
 }
 
 /* q * k + off as int64 (q <= 0x1FFFF, k 16 bit): HI/LO */
-GT2_INLINE int64_t gtef_madd1(int32_t q, int32_t k, int32_t off)
+RT_INLINE int64_t gtef_madd1(int32_t q, int32_t k, int32_t off)
 {
 #ifdef __psp__
     int32_t hi; uint32_t lo;
@@ -85,7 +85,7 @@ GT2_INLINE int64_t gtef_madd1(int32_t q, int32_t k, int32_t off)
 
 /* fl = 0: FLAG is dead (the recompiler proved the game overwrites it before reading it): its computation is left out
  * and the register keeps its old value. */
-GT2_INLINE void gte_mvmva_fast2(PsxCpu *c, uint32_t insn, int fl, int fast)
+RT_INLINE void gte_mvmva_fast2(PsxCpu *c, uint32_t insn, int fl, int fast)
 {
     int sf = (insn >> 19) & 1, lm = (insn >> 10) & 1, mx = (insn >> 17) & 3, vv = (insn >> 15) & 3, tv = (insn >> 13) & 3;
     if (mx == 3) { gte_cmd_slow(c, insn); return; }          /* garbage matrix: rare */
@@ -127,9 +127,9 @@ GT2_INLINE void gte_mvmva_fast2(PsxCpu *c, uint32_t insn, int fl, int fast)
     c->gte_ctrl[31] = flag;
 }
 
-GT2_INLINE void gte_mvmva_fast(PsxCpu *c, uint32_t insn, int fl) { gte_mvmva_fast2(c, insn, fl, 1); }
+RT_INLINE void gte_mvmva_fast(PsxCpu *c, uint32_t insn, int fl) { gte_mvmva_fast2(c, insn, fl, 1); }
 
-GT2_INLINE void gte_nclip_fast(PsxCpu *c)
+RT_INLINE void gte_nclip_fast(PsxCpu *c)
 {
     uint32_t s0 = c->gte_data[12], s1 = c->gte_data[13], s2 = c->gte_data[14];
     int32_t x0 = (int16_t)(s0 & 0xFFFF), y0 = (int16_t)(s0 >> 16), x1 = (int16_t)(s1 & 0xFFFF), y1 = (int16_t)(s1 >> 16);
@@ -149,7 +149,7 @@ extern uint8_t g_gte_unr[0x101];          /* UNR division table (gte.c) */
 extern int g_hires, g_widescreen;
 void ge_mark_3d_precise(uint32_t xy, float x, float y, float z);
 
-GT2_INLINE uint32_t gtef_divide(uint32_t h, uint32_t sz3, uint32_t *flag)
+RT_INLINE uint32_t gtef_divide(uint32_t h, uint32_t sz3, uint32_t *flag)
 {
     if (h < sz3 * 2) {
         int z = __builtin_clz(sz3) - 16;
@@ -164,7 +164,7 @@ GT2_INLINE uint32_t gtef_divide(uint32_t h, uint32_t sz3, uint32_t *flag)
     return 0x1FFFF;
 }
 
-GT2_INLINE void gtef_mac0(PsxCpu *c, int64_t v, uint32_t *flag)
+RT_INLINE void gtef_mac0(PsxCpu *c, int64_t v, uint32_t *flag)
 {
     if (v > 0x7FFFFFFFLL) *flag |= 1u << 16;
     else if (v < -0x80000000LL) *flag |= 1u << 15;
@@ -172,7 +172,7 @@ GT2_INLINE void gtef_mac0(PsxCpu *c, int64_t v, uint32_t *flag)
 }
 
 /* q * k + off as a 64-bit HI:LO pair (q <= 0x1FFFF, k 16 bit) */
-GT2_INLINE void gtef_madd_hl(int32_t q, int32_t k, int32_t off, int32_t *hi, uint32_t *lo)
+RT_INLINE void gtef_madd_hl(int32_t q, int32_t k, int32_t off, int32_t *hi, uint32_t *lo)
 {
 #ifdef __psp__
     __asm__("mtlo %2\n\tmthi %3\n\tmadd %4, %5\n\tmfhi %0\n\tmflo %1"
@@ -184,14 +184,14 @@ GT2_INLINE void gtef_madd_hl(int32_t q, int32_t k, int32_t off, int32_t *hi, uin
 }
 
 /* MAC0 = low word; overflow flag when the value does not fit 32 bits */
-GT2_INLINE void gtef_mac0_hl(PsxCpu *c, int32_t hi, uint32_t lo, uint32_t *flag)
+RT_INLINE void gtef_mac0_hl(PsxCpu *c, int32_t hi, uint32_t lo, uint32_t *flag)
 {
     *flag |= (uint32_t)(hi != ((int32_t)lo >> 31)) << (hi < 0 ? 15 : 16);
     c->gte_data[24] = lo;
 }
 
 /* one vertex of RTPS/RTPT with sf = 1, bit-exact with gtef_rtp */
-GT2_INLINE void gtef_rtp1(PsxCpu *c, int n, int lm, int last, uint32_t *flag)
+RT_INLINE void gtef_rtp1(PsxCpu *c, int n, int lm, int last, uint32_t *flag)
 {
     uint32_t *D = c->gte_data, *C = c->gte_ctrl;
     uint32_t vxy = D[n * 2];
@@ -242,7 +242,7 @@ GT2_INLINE void gtef_rtp1(PsxCpu *c, int n, int lm, int last, uint32_t *flag)
 }
 
 /* one vertex of RTPS/RTPT, same semantics as gte.c rtp() */
-GT2_INLINE void gtef_rtp(PsxCpu *c, int n, int sf, int lm, int last, uint32_t *flag)
+RT_INLINE void gtef_rtp(PsxCpu *c, int n, int sf, int lm, int last, uint32_t *flag)
 {
     uint32_t *D = c->gte_data, *C = c->gte_ctrl;
     uint32_t vxy = D[n * 2];
@@ -297,7 +297,7 @@ GT2_INLINE void gtef_rtp(PsxCpu *c, int n, int sf, int lm, int last, uint32_t *f
 }
 
 /* reference version (any sf), kept for sf = 0 and the self-test in gte.c gte_bench */
-GT2_INLINE void gte_rtp_ref(PsxCpu *c, uint32_t insn, int three, int fl)
+RT_INLINE void gte_rtp_ref(PsxCpu *c, uint32_t insn, int three, int fl)
 {
     int sf = (insn >> 19) & 1, lm = (insn >> 10) & 1;
     uint32_t flag = 0;
@@ -313,7 +313,7 @@ GT2_INLINE void gte_rtp_ref(PsxCpu *c, uint32_t insn, int three, int fl)
     c->gte_ctrl[31] = flag;
 }
 
-GT2_INLINE void gte_rtp_fast(PsxCpu *c, uint32_t insn, int three, int fl)
+RT_INLINE void gte_rtp_fast(PsxCpu *c, uint32_t insn, int three, int fl)
 {
     if (!((insn >> 19) & 1)) { gte_rtp_ref(c, insn, three, fl); return; }
     int lm = (insn >> 10) & 1;
@@ -330,9 +330,9 @@ GT2_INLINE void gte_rtp_fast(PsxCpu *c, uint32_t insn, int three, int fl)
     c->gte_ctrl[31] = flag;
 }
 
-/* DPCS (depth cue single): same semantics as gte.c depth_cue_from + push_color (selftest in gte.c). GT2 issues it
+/* DPCS (depth cue single): same semantics as gte.c depth_cue_from + push_color (selftest in gte.c). the game issues it
  * ~360 times per race frame; the slow path went through the full command switch with a global flag word. */
-GT2_INLINE void gte_dpcs_fast(PsxCpu *c, uint32_t insn, int fl)
+RT_INLINE void gte_dpcs_fast(PsxCpu *c, uint32_t insn, int fl)
 {
     uint32_t *D = c->gte_data, *C = c->gte_ctrl;
     int sf = (insn >> 19) & 1, lm = (insn >> 10) & 1;
@@ -367,7 +367,7 @@ GT2_INLINE void gte_dpcs_fast(PsxCpu *c, uint32_t insn, int fl)
 }
 void gte_dpcs_o(PsxCpu *c, uint32_t insn);
 
-/* Out-of-line copies of the bigger fast paths (gte.c). GT2_GTE_OUTLINE (generated code): calls instead of inline
+/* Out-of-line copies of the bigger fast paths (gte.c). NFS3_GTE_OUTLINE (generated code): calls instead of inline
  * expansion - an inline RTPT is ~300 instructions, and the renderer functions grew to 66 KB with them (the PSP's
  * instruction cache is 16 KB). */
 void gte_rtps_o(PsxCpu *c, uint32_t insn);
@@ -385,13 +385,13 @@ GTE_MVMVA_VARIANTS(GTE_DECL_V)
 void gte_rtps_k(PsxCpu *c); void gte_rtps_k_nf(PsxCpu *c);      /* 0x4a180001 */
 void gte_rtpt_k(PsxCpu *c); void gte_rtpt_k_nf(PsxCpu *c);      /* 0x4a280030 */
 /* MVMVA inline (~60 instructions per variant): the compiler keeps the vector in registers and can hoist the matrix
- * loads out of the game's vertex loops (c is restrict); GT2_GTE_MV_OUTLINE calls the out-of-line variants instead. */
-#ifdef GT2_GTE_MV_OUTLINE
+ * loads out of the game's vertex loops (c is restrict); NFS3_GTE_MV_OUTLINE calls the out-of-line variants instead. */
+#ifdef NFS3_GTE_MV_OUTLINE
 #define GTE_CASE_V(k) case 0x##k##u: fl ? gte_mv_##k(c) : gte_mv_##k##_nf(c); return 1;
 #else
 #define GTE_CASE_V(k) case 0x##k##u: gte_mvmva_fast2(c, 0x##k##u, fl, 1); return 1;
 #endif
-GT2_INLINE int gte_variant(PsxCpu *c, uint32_t insn, int fl)
+RT_INLINE int gte_variant(PsxCpu *c, uint32_t insn, int fl)
 {
     switch (insn) {
     GTE_MVMVA_VARIANTS(GTE_CASE_V)
@@ -401,13 +401,13 @@ GT2_INLINE int gte_variant(PsxCpu *c, uint32_t insn, int fl)
     }
 }
 
-GT2_INLINE void gte_cmd(PsxCpu *c, uint32_t insn)
+RT_INLINE void gte_cmd(PsxCpu *c, uint32_t insn)
 {
-#ifdef GT2_GTE_OUTLINE
+#ifdef NFS3_GTE_OUTLINE
     if (__builtin_constant_p(insn) && gte_variant(c, insn, 1)) return;
 #endif
     switch (insn & 63) {
-#ifdef GT2_GTE_OUTLINE
+#ifdef NFS3_GTE_OUTLINE
     case 0x01: gte_rtps_o(c, insn); return;
     case 0x30: gte_rtpt_o(c, insn); return;
     case 0x12: gte_mvmva_o(c, insn); return;
@@ -424,18 +424,18 @@ GT2_INLINE void gte_cmd(PsxCpu *c, uint32_t insn)
 }
 
 /* Same, for commands whose FLAG result is never read (recomp.py liveness): the slow commands still compute it. */
-GT2_INLINE void gte_cmd_nf(PsxCpu *c, uint32_t insn)
+RT_INLINE void gte_cmd_nf(PsxCpu *c, uint32_t insn)
 {
-#ifdef GT2_GTE_OUTLINE
+#ifdef NFS3_GTE_OUTLINE
     if (__builtin_constant_p(insn) && gte_variant(c, insn, 0)) {
-#ifdef GT2_FLAG_POISON
+#ifdef NFS3_FLAG_POISON
         c->gte_ctrl[31] = 0xFFFu;
 #endif
         return;
     }
 #endif
     switch (insn & 63) {
-#ifdef GT2_GTE_OUTLINE
+#ifdef NFS3_GTE_OUTLINE
     case 0x01: gte_rtps_nf(c, insn); break;
     case 0x30: gte_rtpt_nf(c, insn); break;
     case 0x12: gte_mvmva_nf(c, insn); break;
@@ -446,7 +446,7 @@ GT2_INLINE void gte_cmd_nf(PsxCpu *c, uint32_t insn)
 #endif
     default: gte_cmd(c, insn); return;
     }
-#ifdef GT2_FLAG_POISON
+#ifdef NFS3_FLAG_POISON
     c->gte_ctrl[31] = 0xFFFu;               /* impossible FLAG (bits 0-11 are always 0): a read reports it */
 #endif
 }

@@ -1,6 +1,6 @@
 # PCSX-Redux reference scripts (copy to build/ref/, adjust paths)
 
-Run: `pcsx-redux.exe -portable -run -iso <cue> -dofile <lua>` (GT2 project: tools/downloads/pcsx-redux-31966/x).
+Run: `pcsx-redux.exe -portable -run -iso <cue> -dofile <lua>` (tools/downloads/pcsx-redux-31966/x).
 
 ```lua
 -- same input as build/input-skip.txt; screenshots + VRAM dumps at chosen vsyncs

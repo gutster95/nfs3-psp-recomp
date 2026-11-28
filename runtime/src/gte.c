@@ -237,8 +237,8 @@ static void ncx(PsxCpu *c, int n, int sf, int lm, int mode)   /* mode 0 NCS, 1 N
 
 static void gte_cmd_impl(PsxCpu *c, uint32_t insn);
 
-/* RT_EXTRA=-DGT2_GTE_PHASE: the outlined commands count as "GTE" in the sampling profiler (prof.c) */
-#ifdef GT2_GTE_PHASE
+/* RT_EXTRA=-DNFS3_GTE_PHASE: the outlined commands count as "GTE" in the sampling profiler (prof.c) */
+#ifdef NFS3_GTE_PHASE
 #define GTE_PH(x) do { PHASE_BEGIN(PH_GTE); g_gte_count[insn & 63]++; x; PHASE_END(); } while (0)
 #else
 #define GTE_PH(x) x

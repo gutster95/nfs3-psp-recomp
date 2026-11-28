@@ -40,7 +40,7 @@ typedef struct {
     uint32_t log_head, log_tail;
     uint32_t alive, exit, ready, started, vshadow;
     uint32_t cur_cmd, cur_arg, walk_pos, walk_pk;   /* ME progress (diagnostics: a walk that does not finish) */
-    uint32_t mprof[16];                  /* ME cycles per profiler phase (GT2_ME_PROF builds) */
+    uint32_t mprof[16];                  /* ME cycles per profiler phase (NFS3_ME_PROF builds) */
     uint32_t spad[1024];                 /* main CPU scratchpad state at the ME start (ge.c / raster.h) */
     uint32_t ring[RING][4];
     uint32_t log[LOGN][16];              /* format pointer, argument count, 14 arguments */
@@ -105,7 +105,7 @@ uint32_t me_ge_submit(const void *start, const void *end, int show, int fps, int
 }
 int me_ge_done(uint32_t seq) { return (int32_t)(SH->done_seq - seq) >= 0; }
 
-/* GT2_ME_PROF: the ME's current profiler phase, written uncached by the ME (prof.h), sampled by prof.c */
+/* NFS3_ME_PROF: the ME's current profiler phase, written uncached by the ME (prof.h), sampled by prof.c */
 uint32_t g_me_phase_word[16] __attribute__((aligned(64)));
 /* called by gpu_walk on the ME every 1024 packets: where the walk is */
 void me_walk_progress(uint32_t a, uint32_t packets) { SH->walk_pos = a; SH->walk_pk = packets; }
@@ -149,7 +149,7 @@ __attribute__((noinline, aligned(4))) void meLibOnProcess(void)
         g_vram = (uint16_t *)(SH->vshadow | 0x40000000u);   /* PS1 VRAM shadow in RAM (the ME cannot reach eDRAM) */
         ge_me_attach(g_vram);
     }
-#ifdef GT2_ME_FPROF
+#ifdef NFS3_ME_FPROF
     *(volatile uint32_t *)0x00013E00u = 0;
 #endif
     me_dcache_wbinv_all();
@@ -162,7 +162,7 @@ __attribute__((noinline, aligned(4))) void meLibOnProcess(void)
             if (SH->exit) break;
             continue;
         }
-#ifdef GT2_ME_PROF
+#ifdef NFS3_ME_PROF
         me_phase_set(PH_OTHER);
         me_exec(SH->ring[t % RING]);
         me_phase_set(12);                      /* waiting for the next command */
@@ -210,7 +210,7 @@ void me_post_walk(uint32_t madr)
     g_dma_idx = SH->head;
     g_walk_t0 = now_us();
 }
-/* CPU -> VRAM block DMA: the ME runs behind the game, and GT2 reuses the source buffer right after the DMA (the race
+/* CPU -> VRAM block DMA: the ME runs behind the game, and the game may reuse the source buffer right after the DMA (the race
  * HUD builds each text's glyphs in one buffer and uploads them string by string). Reading g_ram later uploaded the
  * next string's pixels (wrong HUD glyphs, "2:22.222"). The words are copied at DMA time into this ring, as the PS1
  * DMA would have read them then. The ring has two halves; before a half is reused, only the ME commands that read
@@ -380,7 +380,7 @@ void me_gpu_start(void)
     logf_("me: GPU emulation runs on the Media Engine\n");
 }
 
-#ifdef GT2_ME_FPROF
+#ifdef NFS3_ME_FPROF
 /* Function-level ME profile (-finstrument-functions on the GPU path, see scripts): every function entry/exit on the
  * ME keeps a small call stack in the ME's local memory and publishes the innermost function in g_me_phase_word[1];
  * the main CPU's profiler samples it (prof.c). On the main CPU (stack below 0x80000000) the hooks do nothing. */

@@ -1,5 +1,5 @@
 /* BIOS memory card file system (B0:32-36 open/lseek/read/write/close, B0:41-46 format/firstfile/nextfile/rename/
- * erase/undelete) on the card image of card.c. GT2 drove the card through raw sectors only; NFS3 uses the BIOS
+ * erase/undelete) on the card image of card.c. NFS3 uses the BIOS
  * files ("bu00:<name>"), all synchronous (open modes 1, 2, 0x200 | blocks << 16).
  *
  * Card layout (nocash psx-spx "Memory Card Data Format"): frame 0 header, frames 1-15 directory entries (one per

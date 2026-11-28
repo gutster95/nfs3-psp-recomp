@@ -3,7 +3,7 @@
 set -euo pipefail
 . /etc/profile.d/pspdev.sh
 PROJ="$(cd "$(dirname "$0")/../.." && pwd)"
-OUT=/tmp/gt2gen   # Linux FS: much faster than /mnt/c
+OUT=/tmp/nfs3gen   # Linux FS: much faster than /mnt/c
 mkdir -p "$OUT"
 FILES=("$@")
 [ ${#FILES[@]} -eq 0 ] && FILES=("$PROJ"/generated/*.c)

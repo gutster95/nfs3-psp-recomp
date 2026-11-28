@@ -1,6 +1,6 @@
 """Read a PlayStation CD image (.cue/.bin, MODE2/2352) and extract its ISO9660 file system.
 
-Only the data track is supported, which is all GT2 uses. Sectors are raw 2352-byte frames:
+Only the data track is supported, which is all NFS3 needs (its music and movies are XA / STR files on the data track). Sectors are raw 2352-byte frames:
 
     12 bytes sync | 4 bytes header | 8 bytes XA subheader | 2048 bytes user data (Form 1) | 280 bytes EDC/ECC
 

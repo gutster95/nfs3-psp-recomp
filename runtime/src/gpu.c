@@ -402,7 +402,7 @@ void gpu_present_core(void)
 {
     static const int hres[4] = {256, 320, 512, 640};
     int w = (g_disp_mode & 0x40) ? 368 : hres[g_disp_mode & 3];
-    {   /* visible width from the horizontal display range GP1(06) (in GPU clocks, nocash psx-spx): GT2's menus run in
+    {   /* visible width from the horizontal display range GP1(06) (in GPU clocks, nocash psx-spx): menus can run in
          * the 368 mode with a range of ~352 pixels; showing all 368 put VRAM garbage at the right edge */
         static const int div[4] = {10, 8, 5, 4};
         int d = (g_disp_mode & 0x40) ? 7 : div[g_disp_mode & 3];
@@ -477,17 +477,11 @@ stats:
             logf_("vertex arena: max %u bytes per batch, display list max %u bytes\n", (unsigned)g_vtop_max,
                   (unsigned)g_list_max);
             g_vtop_max = g_list_max = 0;
-            extern uint32_t g_hud_draws, g_hud_prims, g_hud_us;
-            logf_("hud: %u draws, %u prims, %u us\n", (unsigned)g_hud_draws, (unsigned)g_hud_prims, (unsigned)g_hud_us);
-            g_hud_draws = g_hud_prims = g_hud_us = 0;
             logf_("waits: scanout %u x %u ms, present %u x %u ms, ge sync %u x %u ms\n",
                   (unsigned)g_wait_n[0], (unsigned)(g_wait_us[0] / 1000), (unsigned)g_wait_n[1], (unsigned)(g_wait_us[1] / 1000),
                   (unsigned)g_wait_n[2], (unsigned)(g_wait_us[2] / 1000));
             memset(g_wait_us, 0, sizeof g_wait_us); memset(g_wait_n, 0, sizeof g_wait_n);
         }
-        extern uint32_t g_wide_clipped, g_wide_tris;
-        logf_("widescreen clipper: %u polygons, %u triangles (totals)\n", (unsigned)ME_UC(g_wide_clipped),
-              (unsigned)ME_UC(g_wide_tris));
         last_lists = gpu_lists;
         last_prims = g_prims;
         last_gpu = gpu_us;
@@ -500,20 +494,12 @@ stats:
 uint32_t g_ot_entries, g_ot_empty, g_walk_aborts;   /* g_walk_aborts: looping lists cut short (gpu_walk) */
 #define MAX_PACKETS 32768
 extern int g_bench_stage;
-extern int g_hud_mode;
-void ge_hud_begin(void);
 int g_walklog;                 /* settings.txt walklog=<vblank>: log every packet of one race frame (debug) */
-
-/* Race HUD (16:9, see ge.c hud_squeeze): the race's ordering table (ClearOTagR, walked from its top entry madr
- * downwards) has 8515 entries in four layers, each starting with a drawing-area packet; the last layer, linked from
- * OT[3] = madr - 0x850C, is the HUD. Found with settings.txt walklog=<vblank> (one summary line per list). */
-#define RACE_HUD_OT 0x850Cu
 
 void gpu_walk(uint32_t madr)
 {
     PHASE_SCOPE(PH_GPU);
     uint32_t a = madr, guard = 0, prev = 0, npk = 0;
-    uint32_t hud_ot = (g_widescreen && ME_UC(g_cur_overlay) == 0) ? madr - RACE_HUD_OT : 1;
     int wl = g_walklog && ME_UC(g_vblank_count) >= (uint32_t)g_walklog;
     char buf[400];
     int bl = 0, pk = 0;
@@ -521,9 +507,9 @@ void gpu_walk(uint32_t madr)
         uint32_t hdr = *(uint32_t *)(g_ram + a);
         if (!wl) {
             /* Runs of empty ordering table entries (most of the race's 2 x 8515): a tight loop, ~4x faster than the
-             * general path. Stops at a packet, the list end, the HUD layer's entry and after 0x40000 links. */
+             * general path. Stops at a packet, the list end and after 0x40000 links. */
             uint32_t skipped = 0;
-            while (!(hdr >> 24) && !(hdr & 0x800000) && a != hud_ot && skipped < 0x40000) {
+            while (!(hdr >> 24) && !(hdr & 0x800000) && skipped < 0x40000) {
                 a = hdr & 0x1FFFFC;
                 hdr = *(uint32_t *)(g_ram + a);
                 skipped++;
@@ -542,13 +528,12 @@ void gpu_walk(uint32_t madr)
         }
         if (!n) {
             g_ot_empty++;
-            if (a == hud_ot) ge_hud_begin();
         }
         else if (g_bench_stage == 1) { volatile uint32_t x = *(uint32_t *)(g_ram + a + 4); (void)x; }
         else if (a + 4 + 4 * n <= PSX_RAM_SIZE) gpu_packet((const uint32_t *)(g_ram + a + 4), n);
         else for (uint32_t i = 0; i < n; i++) gpu_gp0(*(uint32_t *)(g_ram + ((a + 4 + 4 * i) & 0x1FFFFC)));
         if (n && !(++npk & 1023)) { extern void me_walk_progress(uint32_t, uint32_t); me_walk_progress(a, npk); }
-        /* A list that loops: GT2 sometimes rebuilds its primitives right after DrawOTag without DrawSync - fine on the
+        /* A list that loops: a game may rebuild its primitives right after DrawOTag without DrawSync - fine on the
          * PS1, whose DMA has read the list by then, but the ME walks it later and can find a half-rebuilt list (a
          * packet linked to itself after a second AddPrim, or a cycle). A PS1 would hang on such a list, so the game
          * never means it: stop at a self-linked packet and after MAX_PACKETS (a heavy frame has ~3700). Without this a
@@ -575,7 +560,6 @@ void gpu_walk(uint32_t madr)
         prev = a;
         a = hdr & 0x1FFFFC;
     }
-    g_hud_mode = 0;
     if (wl) {
         buf[bl] = 0;
         logf_("wls %u %06x %d:%s\n", (unsigned)g_vblank_count, (unsigned)madr, pk, buf);

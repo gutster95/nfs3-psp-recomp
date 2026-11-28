@@ -3,7 +3,7 @@
  * Registers 0x1F801C00-0x1F801FFF (nocash psx-spx "SPU"): 24 voices of 4-bit ADPCM from the 512 KB sound RAM with
  * ADSR envelopes, pitch (incl. pitch modulation), noise and volumes; key on/off, ENDX; sound RAM transfers by DMA4
  * or the data FIFO; reverb (on the voices, not on CD audio). Not emulated: volume sweeps (treated as fixed), SPU interrupts.
- * CD-XA: XA-ADPCM sectors (GT2's music in MUSIC.DAT) are decoded by cdrom.c into a ring buffer and mixed in.
+ * CD-XA: XA-ADPCM sectors (streamed music and movie audio) are decoded by cdrom.c into a ring buffer and mixed in.
  *
  * A PSP thread mixes 1024-sample blocks at 44.1 kHz (the SPU's own rate) and outputs them blocking. The game writes
  * registers from the main thread; key on/off are latched and applied by the mixer at block start, everything else
@@ -205,7 +205,7 @@ static int16_t g_noise[BLOCK];
  * Input: the voices with their EON bit (after voice volume), averaged per pair of output samples; CD audio is mixed
  * on its own channel and does not feed the reverb. Output (after vLOUT/vROUT) is interpolated back to 22.05 kHz
  * and added to the dry mix. */
-int g_reverb = -1;                         /* settings.txt reverb=0/1; default: on in quality mode, off in performance mode */
+int g_reverb = -1;                         /* settings.txt reverb=0/1; default (-1): on */
 static int32_t g_racc[BLOCK * 2];          /* reverb input, then output (in place) */
 static int16_t g_rbuf[RAM_SIZE / 4];       /* work area, one entry per 11 kHz step */
 static uint32_t g_rcur, g_rsize;           /* position and size (entries) */
@@ -312,8 +312,7 @@ static void mix_spu(int16_t *out, int n)
     uint32_t non = REG(0x1D94) | ((uint32_t)REG(0x1D96) << 16);
     memset(g_acc, 0, sizeof(int32_t) * 2 * n);
     uint32_t eon = REG(0x1D98) | ((uint32_t)REG(0x1D9A) << 16);
-    extern int g_performance;
-    int rvb = (g_reverb < 0 ? !g_performance : g_reverb) && enabled && ((cnt & 0x80) || REG(0x1D84) || REG(0x1D86));
+    int rvb = (g_reverb < 0 ? 1 : g_reverb) && enabled && ((cnt & 0x80) || REG(0x1D84) || REG(0x1D86));
     if (rvb) memset(g_racc, 0, sizeof(int32_t) * 2 * n);
 
     if (non) {                                  /* noise generator (psx-spx), only when a voice uses it */

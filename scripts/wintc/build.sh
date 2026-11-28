@@ -134,12 +134,12 @@ package() {
     [ "$TC_HOST" = windows ] && [ -d "$OUT/lib/bfd-plugins" ] && find "$OUT/lib/bfd-plugins" -type f ! -name "*.dll" -delete
     cp /opt/pspdev/build.txt "$OUT/build-linux-reference.txt"
     {
-        echo "PSP toolchain for $TC_HOST ($HOST), built by scripts/wintc/build.sh (GT2 PSP project)."
+        echo "PSP toolchain for $TC_HOST ($HOST), built by scripts/wintc/build.sh (NFS3 PSP project)."
         echo "Sources: https://github.com/pspdev (binutils-gdb, gcc, pspsdk at the commits in build-linux-reference.txt)."
         echo "GCC and binutils are GPL-3.0; target libraries as in pspdev (newlib, pspsdk BSD)."
         echo "binutils-gdb a8b53fe2b5825fa86337623c743d21a19aeb0daf, gcc 1a33997924916ff5a6f61b64179ff9c8921f46c6,"
         echo "pspsdk c3da4314d783ac26323e5cdaf8163ac369c2089d, zstd 1.5.6 (https://github.com/facebook/zstd)."
-        echo "Build script: scripts/wintc/build.sh in https://github.com/gutster95/gt2-psp-recomp"
+        echo "Build script: scripts/wintc/build.sh in https://github.com/gutster95/nfs3-psp-recomp"
         echo "Licence texts: licenses/."
     } > "$OUT/README-TOOLCHAIN.txt"
     mkdir -p "$OUT/licenses"

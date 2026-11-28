@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 @dataclass
 class Profile:
-    name: str                 # "sim" / "arc"
+    name: str                 # "us" / "eu"
     exe: str                  # main executable on the disc
     prefix: str               # symbol prefix of the generated code ("" / "a")
     boot_text: tuple[int, int]
@@ -24,27 +24,18 @@ class Profile:
     ovl_jump: int | None      # load overlay a0 and longjmp to a1 (program.py _overlay_jump_targets); None: off
     extra_starts: dict[str, set[int]] = field(default_factory=dict)
     extra_resume: dict[str, set[int]] = field(default_factory=dict)   # resume points after jalr (found at run time)
-    switch_starts: bool = False  # program.py: switch cases split off their jr become starts (Simulation: off, tested)
+    switch_starts: bool = False  # program.py: switch cases split off their jr become starts (off by default)
     resume_inside: dict[str, set[int]] = field(default_factory=dict)   # resume points inside loops (entry switch)
     resume_jalr: bool = False   # recomp.py: every jalr return address is an in-place resume point (task switches)
     resume_full_return: bool = False   # recomp.py: resume points return their callee-saved registers (task switches)
-    game_patches: bool = True  # recomp.py HOOKS/OVERRIDE of the Simulation disc (widescreen, 60 fps, LOD, ...)
-    hooks: dict[tuple[str, int], str] = field(default_factory=dict)   # disc-specific runtime hooks
-    patch_map: dict[tuple[str, int], int] = field(default_factory=dict)   # Simulation patch site -> this disc
+    hooks: dict[tuple[str, int], str] = field(default_factory=dict)       # recomp.py HOOKS: C code before an insn
+    overrides: dict[tuple[str, int], str] = field(default_factory=dict)   # recomp.py OVERRIDE: C code replacing it
     text_exclude: dict[str, list[tuple[int, int]]] = field(default_factory=dict)   # data the text detection took
-    kind: str = ""            # "sim" / "arc": which runtime (GT2SIM.PRX / GT2ARC.PRX, GT2.PAK / GT2A.PAK); "" = name
-    # runtime constants (generated game.h): the memory card task and its context (bios.c card fast path), the race
-    # frame interval byte (io.c, RAM offset) and one instruction that builds the race display struct's address
-    # (derive.py follows the interval through it)
-    card_task: int = 0
-    card_ctx: int = 0
-    interval: int = 0
-    interval_ref: tuple[str, int] | None = None
-    # data/memprof/*.txt (memory profiles of Simulation runs, keyed by function address) apply: only to discs with
-    # exactly the Simulation Rev 2 code; elsewhere they would mark other functions as safe
+    # memory profiles (data/memprof/<name>/*.txt, from NFS3_MEMPROF runs, keyed by function address) apply to this
+    # exact code: functions never seen touching I/O get unchecked memory accesses
     memprof: bool = False
     # PAL build: the game counts 20 ms per vblank (measured: the lap clock advances 6.0 s per 300 vblanks on the EU
-    # disc, 5.0 s on the USA discs), so the runtime delivers 50 Hz vblanks (game.h GT2_VBLANK_US)
+    # disc, 5.0 s on the USA discs), so the runtime delivers 50 Hz vblanks (game.h NFS3_VBLANK_US)
     pal: bool = False
 
     # NFS3: the overlay file, its load address and the end of the overlay window (start of the resident data); the
@@ -56,9 +47,6 @@ class Profile:
     entry: int = 0
     exe_lba: int = 0          # LBA of the EXE on the disc (main.c loads it from the data pack)
 
-    def __post_init__(self) -> None:
-        self.kind = self.kind or self.name
-
 
 US = Profile(
     name="us", exe="SLUS_006.20", prefix="",
@@ -66,7 +54,7 @@ US = Profile(
     boot_text=(0x80010000, 0x80010008), resident_text=(0x800496D8, 0x800F3F18),
     overlay_entry_table=0, setjmp=0x800CCC54, longjmp=0xFFFFFFFC,   # setjmp: BIOS A0:13 stub (libapi intr.c only)
     ovl_loader=0x8008B278, ovl_jump=None, entry=0x800C6CA8, exe_lba=170,
-    game_patches=False, memprof=False,
+    memprof=False,
 )
 
 PROFILES = {p.name: p for p in (US,)}

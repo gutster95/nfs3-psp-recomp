@@ -42,118 +42,20 @@ WRAP = {
 }
 
 
-# Game-specific patches (see docs/ARCHITECTURE.md, "Widescreen"):
-# HOOKS: C code inserted before the instruction at (module, address); OVERRIDE: C code replacing an instruction.
-# Overlay 0, 0x80018d40: track/scenery renderer with prebuilt GPU packets, 8 loops (F3 F4 G3 G4 FT3 FT4 GT3 GT4).
-# Each loop discards a polygon when the GTE flags an error (vertex too close to / behind the camera); with
-# widescreen the hook passes it to the runtime's near-plane clipper instead.
-_TRACK_LOOPS = [  # kind, bltz address, flag reg, entry reg, packet reg, mask lui address
-    (0, 0x80018E90, 3, 10, 5, 0x80018E24),
-    (1, 0x80018FB8, 7, 9, 8, 0x80018F18),
-    (2, 0x80019098, 3, 9, 5, 0x8001902C),
-    (3, 0x800191BC, 7, 9, 8, 0x8001911C),
-    (4, 0x8001929C, 3, 9, 5, 0x80019230),
-    (5, 0x800193C8, 7, 9, 8, 0x80019328),
-    (6, 0x800194BC, 3, 10, 5, 0x80019450),
-    (7, 0x800195EC, 7, 9, 8, 0x8001954C),
-]
+# Game patches: HOOKS: C code inserted before the instruction at (module, address); OVERRIDE: C code replacing an
+# instruction. They come from the disc profile (profiles.py hooks / overrides), at that disc's addresses.
 HOOKS: dict[tuple[str, int], str] = {}
 OVERRIDE: dict[tuple[str, int], str] = {}
-# Frame timing statistics (runtime gpu.c, "frame work" log line): libetc VSync (0x8008c338, menus; VSync(-1) and
-# VSync(1) do not wait) and GT2's own wait for its vblank counter (0x8007d23c, races: waits while counter < a0).
-HOOKS[("resident", 0x8008C338)] = "rt_vsync_enter((int32_t)c->r[4] >= 0 && c->r[4] != 1);"
-HOOKS[("resident", 0x8008C4A8)] = "rt_vsync_leave();"
-HOOKS[("resident", 0x8007D23C)] = "rt_vsync_enter((int32_t)c->r[4] > 0);"
-HOOKS[("resident", 0x8007D288)] = "rt_vsync_leave();"
-# Frame flip (0x800809b0, s0 = display struct): waits for "interval" vblanks (struct+24, 0x801D5864 in races). The
-# game advances its simulation by the interval per frame (measured with the lap clock: struct+32 is not the step).
-# fps60_dynamic (io.c rt_frame_step): before the wait the interval is 1 (a fast frame is not stretched), after it the
-# vblanks that really passed, so the next frame simulates that much time: no slow motion below 60 fps.
-HOOKS[("resident", 0x80080B88)] = "rt_frame_step(c->r[16], 0);"
-HOOKS[("resident", 0x80080B94)] = "rt_frame_step(c->r[16], 1);"
-for _k, _b, _f, _e, _p, _m in _TRACK_LOOPS:
-    HOOKS[("ovl0", _b)] = (f"if ((int32_t)c->r[{_f}] < 0 && g_widescreen) "
-                           f"wide_clip_track(c, {_k}, c->r[{_e}], c->r[{_p}], c->r[14]);")
-
-
-# 16:9, after Silent's (CookiePLMonster) GT2 "Widescreen Hack 2.0" cheat template for NTSC-U 1.2: every 3D screen
-# sets up its view window (the screen-space half-width the projection maps the camera's field of view to) with
-# constants. Scaling the window by 4/3 makes the game itself render the 16:9 field of view squeezed into the 320
-# pixel framebuffer (anamorphic); the presentation stretches it to the PSP's 16:9 screen. No GTE change.
-# Races use g_widescreen (presented 16:9 while the race HUD layer is seen, ge.c ge_wide_now); the menu screens with
-# 3D views only with settings.txt widescreen_menus (g_ws_menus), which presents every screen 16:9.
-def _ws_li(mod: str, pc: int, reg: int, orig: int, cond: str = "g_ws_menus") -> None:
-    """`addiu reg, zero, orig` -> orig * 4/3 with widescreen (truncated like the cheat generator)."""
-    wide = int(orig * 4 / 3)
-    OVERRIDE[(mod, pc)] = f"c->r[{reg}] = {cond} ? (uint32_t)({wide}) : (uint32_t)({orig});"
-
-
-# Race (call to the view setup 0x8007b320 with a1/a2 = centre -+ half-width) and its rear view mirror.
-OVERRIDE[("ovl0", 0x800100D0)] = "c->r[5] = c->r[6] + (g_widescreen ? (uint32_t)-213 : (uint32_t)-160);"
-OVERRIDE[("ovl0", 0x800100D4)] = "c->r[6] = c->r[6] + (g_widescreen ? 213u : 160u);"
-_ws_li("ovl0", 0x800295EC, 5, -60, "g_widescreen")
-_ws_li("ovl0", 0x800295F0, 6, 60, "g_widescreen")
-# Post-race / bonus / trophy screens: 0x80049780(view, width, height) stores width at +196 and derives the window
-# from it. Only the window may widen, +196 keeps the original width: the caller leaves it in g_ws_keepw (Silent's
-# cheat stores the height argument there instead, which slightly resizes other screens - not needed here).
-OVERRIDE[("ovl0", 0x800497C8)] = ("mem_w16(c->r[4] + 196u, g_ws_keepw ? g_ws_keepw : c->r[5]); "
-                                  "g_ws_keepw = 0;")
-for _pc, _w in ((0x80049F48, 200), (0x8004C194, 200), (0x80058070, 200), (0x80058924, 200),
-                (0x8004E064, 352), (0x80059A08, 352)):
-    OVERRIDE[("ovl0", _pc)] = (f"c->r[5] = g_ws_menus ? {int(_w * 4 / 3)}u : {_w}u; "
-                               f"g_ws_keepw = g_ws_menus ? {_w} : 0;")
-for _pc in (0x80049F50, 0x8004C19C, 0x80058078, 0x8005892C):   # `move a2, a1`: the height stays 200
-    OVERRIDE[("ovl0", _pc)] = "c->r[6] = g_ws_menus ? 200u : c->r[5];"
-_ws_li("ovl0", 0x80050C14, 2, -176)                            # results screen
-_ws_li("ovl0", 0x80050C1C, 2, 176)
-# Overlay 2: car selection (1P / 2P battle) and the pre-race screen.
-_ws_li("ovl2", 0x8001E578, 2, -128)
-_ws_li("ovl2", 0x8001E580, 2, 128)
-_ws_li("ovl2", 0x800201C4, 2, -105)
-_ws_li("ovl2", 0x800201CC, 2, 105)
-_ws_li("ovl2", 0x8001536C, 13, 320)
-# Overlay 4 (GT mode screens): these three view constants are divided by 4/3 instead.
-for _pc, _v in ((0x8001CDF4, 179), (0x8001CDFC, -50), (0x8001CE04, 800)):
-    OVERRIDE[("ovl4", _pc)] = f"c->r[2] = g_ws_menus ? (uint32_t)({int(_v * 3 / 4)}) : (uint32_t)({_v});"
-
-
-# 60 fps experiment (settings.txt fps60=1, Silent's GT2 "60 FPS" cheat, NTSC-U 1.2): the runtime sets the frame interval
-# at 0x801D5864 from 2 to 1; the game then disables tire smoke, the sky in the rear view mirror and the mirror itself
-# ("interval < 2" tests, slti v0, v0, 2). The tests follow the "Mirror + smoke" setting (fps60_effects) in both
-# modes instead: on keeps the effects at 60 fps, off drops them at 30 fps too (the mirror renders the scene twice).
-for _a in (0x800168C8, 0x80019644, 0x80029550):
-    OVERRIDE[("ovl0", _a)] = "c->r[2] = g_fx60 ? 0u : 1u;"
-
-# Car LOD (settings.txt lowlod=1, performance mode): the per-car LOD mode s2 is 1 for the car the camera follows
-# (always the highest LOD), 0 for the others (LOD by distance) and 3 in special cases (lowest LOD). lowlod=1 gives
-# the other cars 3. Found through Silent's "Full detail AI cars" cheat (NTSC-U 1.2, it jumps over this code with
-# s2 = 1; "set to 3 to force the lowest LOD").
-OVERRIDE[("ovl0", 0x8001435C)] = "c->r[18] = c->r[2] == 0u ? 1u : (g_lowlod ? 3u : 0u);"
-
-# Track LOD (settings.txt track_lod=N, performance mode 2): the scenery renderer (0x800203xx) draws a track segment
-# with its full model when the segment's distance class s1 (lhu 12(s6)) is below 3 and with the simple one above;
-# replays (flag 0x800A951C) always use the full model (Silent's "Higher draw distance" cheat jumps over the test).
-# track_lod sets the limit, in replays too.
-OVERRIDE[("ovl0", 0x80020418)] = "c->r[2] = g_track_lod ? 0u : (uint32_t)ram_r8o(c->r[21], 24);"
-OVERRIDE[("ovl0", 0x80020428)] = "c->r[2] = c->r[17] < (g_track_lod ? (uint32_t)g_track_lod : 3u);"
-
-
-SIM_HOOKS, SIM_OVERRIDE = dict(HOOKS), dict(OVERRIDE)
 
 
 def use_profile(p) -> None:
-    """Switch to a disc (profiles.py). The Simulation disc's game patches (HOOKS/OVERRIDE above) only apply to it;
-    other discs get their own runtime hooks."""
+    """Switch to a disc (profiles.py)."""
     global OVL_WINDOW, REPLACE, WRAP, HOOKS, OVERRIDE, PREFIX, RESUME_FULL_RETURN, RESUME_INSIDE, RESUME_JALR, PROFILE
     OVL_WINDOW = (0x80010000, p.ovl_hi)
     REPLACE = {p.setjmp: "hle_setjmp", p.longjmp: "hle_longjmp"}
     WRAP = {p.ovl_loader}
-    if p.patch_map:   # the Simulation patches at this disc's addresses (profiles.py)
-        HOOKS = {(m, p.patch_map[(m, a)]): code for (m, a), code in SIM_HOOKS.items()}
-        OVERRIDE = {(m, p.patch_map[(m, a)]): code for (m, a), code in SIM_OVERRIDE.items()}
-    else:
-        HOOKS = dict(SIM_HOOKS) if p.game_patches else dict(p.hooks)
-        OVERRIDE = dict(SIM_OVERRIDE) if p.game_patches else {}
+    HOOKS = dict(p.hooks)
+    OVERRIDE = dict(p.overrides)
     PREFIX = p.prefix
     PROFILE = p
     RESUME_FULL_RETURN = p.resume_full_return
@@ -162,9 +64,9 @@ def use_profile(p) -> None:
 
 
 # Runtime functions that take the CPU but never touch c->r[] (GTE, coprocessor 0, division, interrupt polling,
-# the widescreen clipper): calls to them need no register write-back (see registers_to_locals).
+#): calls to them need no register write-back (see registers_to_locals).
 _NO_FLUSH = {"POLL", "gte_cmd", "gte_cmd_nf", "gte_read_data", "gte_write_data", "gte_read_ctrl", "gte_write_ctrl",
-             "op_div", "op_divu", "cop0_read", "cop0_write", "cop0_rfe", "wide_clip_track"}
+             "op_div", "op_divu", "cop0_read", "cop0_write", "cop0_rfe"}
 _CALLEE_SAVED = CALLEE_SAVED
 _REG = re.compile(r"c->r\[(\d+)\]")
 _WRITE = re.compile(r"c->r\[(\d+)\] = ")
@@ -289,7 +191,7 @@ RESUME_JALR = False          # all jalr return addresses are in-place resume poi
 RESUME_FULL_RETURN = False   # resume points write back callee-saved registers on return (profiles.py)
 PROFILE = None   # the disc profile in use (profiles.py; set by use_profile)
 EDITION = None   # the edition the build is for (profiles.py EDITIONS; None: the profile's only one)
-PREFIX = ""   # symbol prefix of the current disc (profiles.py: "" Simulation, "a" Arcade)
+PREFIX = ""   # symbol prefix of the current disc (profiles.py)
 
 
 def sym(mod: str, addr: int) -> str:
@@ -328,7 +230,7 @@ class Translator:
         self.flag_dead_all = analyze(mods, lambda mod: (lambda t: self.resolve(mod, t)))
 
     def load_memprof(self, paths: list[Path]) -> None:
-        """Memory profiles (memprof.txt of GT2_MEMPROF runs, "<id> <flags>"): functions that accessed memory but
+        """Memory profiles (memprof.txt of NFS3_MEMPROF runs, "<id> <flags>"): functions that accessed memory but
         never I/O (flag 2) get unchecked RAM/scratchpad accessors. Functions never seen keep the checked ones."""
         flags: dict[int, int] = {}
         for p in paths:
@@ -436,7 +338,7 @@ class Translator:
         ea = f"{s_} + {simm}"
         st = self.memory(op, rs, rt, s_, t_, ea, wr)
         if st is not None and op in _STACK_OPS and (rs == 29 or self.fast_mem):
-            # unchecked RAM/scratchpad access in base + offset form (gt2rt.h ram_*o): stack accesses (sp always
+            # unchecked RAM/scratchpad access in base + offset form (nfs3rt.h ram_*o): stack accesses (sp always
             # points into main RAM, checked where sp is set from anything but sp + constant) and all accesses of
             # functions the memory profile never saw touching I/O
             st = st.replace("mem_", "ram_", 1).replace(f"({ea}", f"o({s_}, {imm}", 1)
@@ -666,7 +568,7 @@ def finalize(m: Module, raw: list, IN: dict, CLOB: dict, D: dict) -> str:
     resume_syms = ({sym(m.name, a) for a in m.resume} | RESUME_INSIDE_SYMS) if RESUME_FULL_RETURN else set()
     info = {k: (IN[k], CLOB[k]) for k in IN}
     parts = [f"/* Generated by nfs3psp recomp from module {m.name}. Do not edit. */",
-             '#include "gt2rt.h"', '#include "funcs.h"', ""]
+             '#include "nfs3rt.h"', '#include "funcs.h"', ""]
     for key, out, _flow in raw:
         parts.append("\n".join(out[:3] + registers_to_locals(out[3:], D[key], info, key in resume_syms) + ["}"]))
         parts.append("")
@@ -674,7 +576,7 @@ def finalize(m: Module, raw: list, IN: dict, CLOB: dict, D: dict) -> str:
 
 
 def prototypes(mods: list[Module]) -> str:
-    lines = ["/* Generated. Prototypes of all recompiled functions. */", "#pragma once", '#include "gt2rt.h"', ""]
+    lines = ["/* Generated. Prototypes of all recompiled functions. */", "#pragma once", '#include "nfs3rt.h"', ""]
     for m in mods:
         for f in m.funcs:
             if f.start in REPLACE:
@@ -706,7 +608,7 @@ def tables(mods: list[Module]) -> str:
     out.append("};")
     out.append(f"const int {pre}g_num_modules = {len(mods)};")
     if RESUME_INSIDE:   # resume points inside functions -> the function with the entry switch (core.c run_program)
-        # overlays share addresses: the same return address can be a resume point in two overlays (GT2 Plus Arcade:
+        # overlays share addresses: the same return address can be a resume point in two overlays (e.g.
         # 0x80011780 in ovl1 and ovl2), so every entry carries its module index (g_modules) for run_program
         out.append(f"const FuncEntry {pre}g_resume_inside[] = {{")
         mod_of = []
@@ -791,7 +693,7 @@ def generate(mods: list[Module], outdir: Path, memprof: list[Path] | None = None
     if RESUME_FULL_RETURN:
         # Functions that can reach setjmp may be resumed after a longjmp, and the runtime then follows the return
         # addresses and callee-saved registers they saved on the PS1 stack. regflow.py treats those saves as not
-        # reading the registers, so a caller could leave a stale ra / s-register in c->r[] (Arcade ovl2: the stack
+        # reading the registers, so a caller could leave a stale ra / s-register in c->r[] (seen with task switches: the stack
         # held the outer caller's ra, the resumed chain skipped a function). Their callers write them back first.
         save = sum(1 << n for n in (16, 17, 18, 19, 20, 21, 22, 23, 30, 31))
         reach = {"hle_setjmp"} | SWITCH_SYMS
@@ -825,37 +727,29 @@ def game_header() -> str:
     ed = edition_of(p.name, EDITION)
     pre = f"{PREFIX}_" if PREFIX else ""
     loader = sym("resident", p.ovl_loader)
-    hi, lo = ((p.card_ctx + 0x8000) >> 16) & 0xFFFF, p.card_ctx & 0xFFFF
     lines = [
         f"/* Generated by nfs3psp recomp: constants of disc profile {p.name} (src/nfs3psp/profiles.py). Do not edit. */",
         "#pragma once",
-        f'#define GT2_PROFILE "{p.name}"',
-        f"#define GT2_KIND_ARC {1 if p.kind == 'arc' else 0}",
-        f'#define GT2_EXE_NAME "{p.exe}"',
-        f"#define GT2_MODULES {pre}g_modules",
-        f"#define GT2_ENTRY {sym('resident', p.entry or p.resident_text[0])}",
-        f"#define GT2_OVL_HI 0x{p.ovl_hi:08X}u",
-        f"#define GT2_OVL_FIXED {p.ovl_fixed}   /* the overlay loader takes no number: always this overlay */",
-        f"#define GT2_OVL_TABLE 0x{p.overlay_entry_table:08X}u",
-        f"#define GT2_OVL_LOADER {loader}",
-        f"#define GT2_OVL_LOADER_IMPL {loader}_impl",
-        f"#define GT2_HAS_RESUME_INSIDE {1 if RESUME_INSIDE else 0}",
-        f"#define GT2_RESUME_INSIDE {pre}g_resume_inside",
-        f"#define GT2_NUM_RESUME_INSIDE {pre}g_num_resume_inside",
-        f"#define GT2_RESUME_INSIDE_MOD {pre}g_resume_inside_mod",
-        f"#define GT2_CARD_TASK 0x{p.card_task:08X}u",
-        f"#define GT2_CARD_TASK_W0 0x{0x3C040000 | hi:08X}u   /* lui a0, hi(context) */",
-        f"#define GT2_CARD_TASK_W1 0x{0x24840000 | lo:08X}u   /* addiu a0, a0, lo(context) */",
-        f"#define GT2_INTERVAL 0x{p.interval:06X}u",
-        f"#define GT2_PAL {1 if p.pal else 0}",
-        # European and Japanese builds already have gas / brake on X / square: no race_buttons remap there
-        "#define GT2_RACE_BUTTONS 0   /* GT2's race button remap: not for NFS3 */",
-        f"#define GT2_EXE_LBA {p.exe_lba}",
-        '#define GT2_PAK_NAME "NFS3.PAK"',
-        f"#define GT2_VBLANK_US {20000 if p.pal else 16683}   /* {'PAL 50' if p.pal else 'NTSC 59.94'} Hz */",
-        f"#define GT2_HBLANK_US {64 if p.pal else 63}   /* timer 1 hblank clock: {'15625' if p.pal else '15734'} Hz */",
-        f'#define GT2_SAVE_GAME "{ed.save_game}"',
-        f'#define GT2_TITLE "{ed.title}"',
+        f'#define NFS3_PROFILE "{p.name}"',
+        f'#define NFS3_EXE_NAME "{p.exe}"',
+        f"#define NFS3_MODULES {pre}g_modules",
+        f"#define NFS3_ENTRY {sym('resident', p.entry or p.resident_text[0])}",
+        f"#define NFS3_OVL_HI 0x{p.ovl_hi:08X}u",
+        f"#define NFS3_OVL_FIXED {p.ovl_fixed}   /* the overlay loader takes no number: always this overlay */",
+        f"#define NFS3_OVL_TABLE 0x{p.overlay_entry_table:08X}u",
+        f"#define NFS3_OVL_LOADER {loader}",
+        f"#define NFS3_OVL_LOADER_IMPL {loader}_impl",
+        f"#define NFS3_HAS_RESUME_INSIDE {1 if RESUME_INSIDE else 0}",
+        f"#define NFS3_RESUME_INSIDE {pre}g_resume_inside",
+        f"#define NFS3_NUM_RESUME_INSIDE {pre}g_num_resume_inside",
+        f"#define NFS3_RESUME_INSIDE_MOD {pre}g_resume_inside_mod",
+        f"#define NFS3_PAL {1 if p.pal else 0}",
+        f"#define NFS3_EXE_LBA {p.exe_lba}",
+        '#define NFS3_PAK_NAME "NFS3.PAK"',
+        f"#define NFS3_VBLANK_US {20000 if p.pal else 16683}   /* {'PAL 50' if p.pal else 'NTSC 59.94'} Hz */",
+        f"#define NFS3_HBLANK_US {64 if p.pal else 63}   /* timer 1 hblank clock: {'15625' if p.pal else '15734'} Hz */",
+        f'#define NFS3_SAVE_GAME "{ed.save_game}"',
+        f'#define NFS3_TITLE "{ed.title}"',
         "",
     ]
     return "\n".join(lines)

@@ -1,11 +1,10 @@
-"""Build the PSP binaries without bash/cmake/make (release plan step 1): the same compiler and linker calls as
-runtime/CMakeLists.txt, runtime/launcher/CMakeLists.txt and third_party/me-custom-core (with pspdev.cmake), driven
-from Python so the converter works the same on Windows, macOS and Linux.
+"""Build the PSP EBOOT without bash/cmake/make: the same compiler and linker calls as runtime/CMakeLists.txt and
+third_party/me-custom-core (with pspdev.cmake), driven from Python so the converter works the same on Windows, macOS
+and Linux.
 
-    python scripts/build_psp.py --pspdev <toolchain dir> [--game sim|arc[=<generated dir>] ...] [--launcher]
-                                [--title "Gran Turismo 2"] [--out build/release]
+    python scripts/build_psp.py --pspdev <toolchain dir> [--gen generated] [--title "..."] [--out build/release]
 
-Outputs: <out>/GT2SIM.PRX, <out>/GT2ARC.PRX, <out>/EBOOT.PBP (launcher). Work files: <work> (default build/psp-work).
+Output: <out>/EBOOT.PBP. Work files: <work> (default build/psp-work).
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from pathlib import Path
 
 PROJ = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
-RELEASE_GEN = "-O2 -DGT2_NO_TRACE -DGT2_GTE_OUTLINE"     # as scripts/dev/pgo.sh (release), without the profile
+RELEASE_GEN = "-O2 -DNFS3_NO_TRACE -DNFS3_GTE_OUTLINE"     # as scripts/dev/pgo.sh (release), without the profile
 LIBS = ["-lpspsdk", "-lpspgu", "-lpsputility", "-lpspaudio", "-lpspdebug", "-lpspdisplay", "-lpspge", "-lpsprtc",
         "-lpspctrl", "-lpsppower"]
 
@@ -114,13 +113,12 @@ def me_library(tc: Toolchain, work: Path, threads: int) -> Path:
     return w
 
 
-def runtime(tc: Toolchain, game: str, gen: Path, work: Path, me: Path, gen_flags: str, rt_flags: str,
-            threads: int) -> Path:
+def runtime(tc: Toolchain, gen: Path, work: Path, me: Path, gen_flags: str, rt_flags: str, threads: int) -> Path:
     """runtime/CMakeLists.txt: runtime + generated code of one disc (gen: its recompiled code with game.h) -> PRX."""
     if not (gen / "tables.c").exists() or not (gen / "game.h").exists():
-        raise SystemExit(f"no recompiled code in {gen} (run: python -m gt2psp recomp ...)")
-    w = (work / f"{game}-{gen.name}").resolve()   # one object dir per disc: objects of another disc never mix in
-    print(f"== runtime ({'Arcade' if game == 'arc' else 'Simulation'} Mode, {gen.name})")
+        raise SystemExit(f"no recompiled code in {gen} (run: python -m nfs3psp recomp ...)")
+    w = (work / f"rt-{gen.name}").resolve()   # one object dir per disc: objects of another disc never mix in
+    print(f"== runtime ({gen.name})")
     base = [*tc.defs, f"-I{PROJ / 'runtime' / 'include'}", f"-I{PROJ / 'runtime' / 'src'}", f"-I{gen}",
             f"-I{me / 'include'}", *tc.inc, "-DPSP", "-O2", "-G0", "-ffunction-sections", "-fno-strict-aliasing",
             "-Wall", "-Wno-unused-label", "-Wno-unused-variable"]
@@ -140,54 +138,37 @@ def runtime(tc: Toolchain, game: str, gen: Path, work: Path, me: Path, gen_flags
     run([sys.executable, str(PROJ / "scripts" / "make_linkfile.py")])
     # same input order as CMake (runtime sources, then generated), relative with "/" so the patterns match on Windows
     objs = [o.relative_to(w).as_posix() for _, o, _ in sorted(jobs, key=lambda j: (j[1].parent.name != "src", j[1].name))]
-    elf = w / "gt2psp"
+    elf = w / "nfs3psp"
     print("  link")
     run([tc.tool("psp-gcc"), *tc.inc, "-DPSP", *tc.libdirs, "-Wl,-zmax-page-size=128",
          f"-specs={tc.sdklib / 'prxspecs'}", f"-Wl,-q,-T{PROJ / 'runtime' / 'ld' / 'linkfile.prx'}",
          str(tc.sdklib / "prxexports.o"), *objs, "-o", str(elf),
          str(me / "libme-core.a"), str(me / "libme-core-lib.a"), *LIBS], cwd=w)
     run([tc.tool("psp-fixup-imports"), str(elf)])
-    run([tc.tool("psp-prxgen"), str(elf), str(w / "gt2psp.prx")])
-    return w / "gt2psp.prx"
+    run([tc.tool("psp-prxgen"), str(elf), str(w / "nfs3psp.prx")])
+    return w / "nfs3psp.prx"
 
 
-def launcher(tc: Toolchain, work: Path, out: Path, icon: Path | None, pic: Path | None, title: str,
-             pal: bool = False) -> Path:
-    """runtime/launcher/CMakeLists.txt -> EBOOT.PBP (start menu)."""
-    print("== launcher")
-    w = work / "launcher"
-    w.mkdir(parents=True, exist_ok=True)
-    flags = [*tc.defs, *tc.inc, "-DPSP", "-O2", "-Wall", f'-DGT2_LAUNCHER_TITLE="{title.upper()}"',
-             *(["-DGT2_LAUNCHER_PAL"] if pal else [])]
-    compile_all(tc, [(PROJ / "runtime" / "launcher" / "main.c", w / "main.o", flags)], 1)
-    elf = w / "gt2launcher"
-    run([tc.tool("psp-gcc"), *tc.inc, "-DPSP", *tc.libdirs, "-Wl,-zmax-page-size=128",
-         f"-specs={tc.sdklib / 'prxspecs'}", f"-Wl,-q,-T{tc.sdklib / 'linkfile.prx'}", str(tc.sdklib / "prxexports.o"),
-         str(w / "main.o"), "-o", str(elf), "-lpspdebug", "-lpspdisplay", "-lpspge", "-lpspctrl"])
-    run([tc.tool("psp-fixup-imports"), str(elf)])
-    run([tc.tool("psp-prxgen"), str(elf), str(w / "gt2launcher.prx")])
-    run([tc.tool("mksfoex"), "-d", "MEMSIZE=2", "-s", "APP_VER=", title, str(w / "PARAM.SFO")])
-    eboot = out / "EBOOT.PBP"
-    run([tc.tool("pack-pbp"), str(eboot), str(w / "PARAM.SFO"), str(icon) if icon else "NULL", "NULL", "NULL",
-         str(pic) if pic else "NULL", "NULL", str(w / "gt2launcher.prx"), "NULL"])
-    return eboot
+def eboot(tc: Toolchain, prx: Path, work: Path, out: Path, icon: Path | None, pic: Path | None, title: str) -> Path:
+    """PARAM.SFO + XMB images + the PRX -> EBOOT.PBP (create_pbp_file of pspdev.cmake)."""
+    run([tc.tool("mksfoex"), "-d", "MEMSIZE=1", "-s", "APP_VER=", title, str(work / "PARAM.SFO")])
+    e = out / "EBOOT.PBP"
+    run([tc.tool("pack-pbp"), str(e), str(work / "PARAM.SFO"), str(icon) if icon else "NULL", "NULL", "NULL",
+         str(pic) if pic else "NULL", "NULL", str(prx), "NULL"])
+    return e
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--pspdev", default=os.environ.get("PSPDEV", ""), help="toolchain root (contains bin/psp-gcc)")
-    ap.add_argument("--game", action="append",
-                    help="runtime(s) to build: sim or arc, optionally =<generated dir> (default: generated/, "
-                         "generated/arcade/)")
-    ap.add_argument("--title", default="Gran Turismo 2", help="XMB title of the launcher")
-    ap.add_argument("--pal", action="store_true", help="PAL edition: the launcher shows 25 / 50 fps")
-    ap.add_argument("--launcher", action="store_true", help="also build the launcher EBOOT.PBP")
+    ap.add_argument("--gen", default=str(PROJ / "generated"), help="recompiled code of the disc (with game.h)")
+    ap.add_argument("--title", default="Need for Speed III: Hot Pursuit", help="XMB title")
     ap.add_argument("--out", default=str(PROJ / "build" / "release"))
     ap.add_argument("--work", default=str(PROJ / "build" / "psp-work"))
     ap.add_argument("--gen-flags", default=RELEASE_GEN, help="extra flags for the generated code")
     ap.add_argument("--rt-flags", default="", help="extra flags for ge.c gpu.c io.c gte.c core.c")
-    ap.add_argument("--icon", help="ICON0.PNG for the launcher")
-    ap.add_argument("--pic", help="PIC1.PNG for the launcher")
+    ap.add_argument("--icon", default=str(PROJ / "build" / "ICON0.PNG"), help="ICON0.PNG (scripts/make_eboot_images.py)")
+    ap.add_argument("--pic", default=str(PROJ / "build" / "PIC1.PNG"), help="PIC1.PNG (scripts/make_eboot_images.py)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
     if not a.pspdev:
@@ -196,21 +177,11 @@ def main() -> None:
     out, work = Path(a.out).resolve(), Path(a.work).resolve()
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    if a.game:
-        me = me_library(tc, work, a.jobs)
-        for spec in a.game:
-            g, _, gdir = spec.partition("=")
-            if g not in ("sim", "arc"):
-                raise SystemExit(f"--game {spec}: sim or arc")
-            gen = Path(gdir).resolve() if gdir else PROJ / "generated" / ("arcade" if g == "arc" else "")
-            prx = runtime(tc, g, gen, work, me, a.gen_flags, a.rt_flags, a.jobs)
-            dst = out / ("GT2ARC.PRX" if g == "arc" else "GT2SIM.PRX")
-            dst.write_bytes(prx.read_bytes())
-            print(f"  -> {dst} ({dst.stat().st_size} bytes)")
-    if a.launcher:
-        e = launcher(tc, work, out, Path(a.icon) if a.icon else None, Path(a.pic) if a.pic else None, a.title,
-                     a.pal)
-        print(f"  -> {e} ({e.stat().st_size} bytes)")
+    me = me_library(tc, work, a.jobs)
+    prx = runtime(tc, Path(a.gen).resolve(), work, me, a.gen_flags, a.rt_flags, a.jobs)
+    icon, pic = Path(a.icon), Path(a.pic)
+    e = eboot(tc, prx, prx.parent, out, icon if icon.exists() else None, pic if pic.exists() else None, a.title)
+    print(f"  -> {e} ({e.stat().st_size} bytes)")
     print(f"== done in {time.time() - t0:.0f} s")
 
 

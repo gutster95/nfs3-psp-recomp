@@ -108,7 +108,7 @@ def cmd_recomp(args: argparse.Namespace) -> None:
     from .recomp import generate
     mods = build(Path(args.files))
     out = Path(args.out)
-    prof = [Path(p) for p in args.memprof] or sorted(Path("data/memprof").glob("*.txt"))
+    prof = [Path(p) for p in args.memprof] or sorted(Path("data/memprof", args.disc).glob("*.txt"))
     if args.no_memprof or not PROFILES[args.disc].memprof:
         prof = []
     st = generate(mods, out, prof)
@@ -127,11 +127,6 @@ def cmd_unecm(args: argparse.Namespace) -> None:
     cmd(args)
 
 
-def cmd_derive(args: argparse.Namespace) -> None:
-    from .derive import cmd
-    cmd(args)
-
-
 def main() -> None:
     p = argparse.ArgumentParser(prog="nfs3psp")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -143,13 +138,6 @@ def main() -> None:
     u.add_argument("ecm")
     u.add_argument("out", nargs="?")
     u.set_defaults(func=cmd_unecm)
-    dv = sub.add_parser("derive", help="derive a disc profile for another build from a known one (profiles.py)")
-    dv.add_argument("--ref", required=True, help="known profile (profiles.py), e.g. arc")
-    dv.add_argument("--ref-files", required=True, help="extracted files of the known disc")
-    dv.add_argument("--files", required=True, help="extracted files of the new disc")
-    dv.add_argument("--name", default="new")
-    dv.add_argument("--prefix", default="a")
-    dv.set_defaults(func=cmd_derive)
     k = sub.add_parser("pack", help="convert the disc image into the PSP data pack NFS3.PAK")
     k.add_argument("cue")
     k.add_argument("--out", default="build/NFS3.PAK")
@@ -166,8 +154,8 @@ def main() -> None:
     r.add_argument("--files", default="extracted-US/files")
     r.add_argument("--out", default="generated")
     r.add_argument("--memprof", action="append", default=[],
-                   help="memory profile (memprof.txt of a GT2_MEMPROF run); may be given several times "
-                        "(default: data/memprof/*.txt)")
+                   help="memory profile (memprof.txt of a NFS3_MEMPROF run); may be given several times "
+                        "(default: data/memprof/<disc>/*.txt)")
     r.add_argument("--no-memprof", action="store_true", help="all memory accesses checked (for profiling builds)")
     r.add_argument("--disc", default="us", choices=sorted(PROFILES), help="disc profile (profiles.py)")
     r.add_argument("--edition", help="edition (profiles.py EDITIONS: PSP folder, save data); needed when the "

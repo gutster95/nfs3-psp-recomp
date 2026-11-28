@@ -2,7 +2,7 @@
 #pragma once
 #include <setjmp.h>
 #include <stdint.h>
-#include "gt2rt.h"
+#include "nfs3rt.h"
 
 #define SENTINEL_RA 0xFFFFFFF0u   /* return address given to the program entry */
 

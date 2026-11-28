@@ -1,4 +1,4 @@
-/* High-level emulation of the PS1 BIOS functions GT2 uses (A0/B0/C0 tables, syscalls).
+/* High-level emulation of the PS1 BIOS functions NFS3 uses (A0/B0/C0 tables, syscalls).
  * Function numbers and semantics follow the nocash psx-spx documentation. */
 #include <stdio.h>
 #include <string.h>
@@ -11,7 +11,7 @@ uint32_t g_irq_chain[4];
 int g_irq_enabled = 1;
 
 /* Events (OpenEvent/EnableEvent/DeliverEvent). Handles are 0xF1000000 + index. Callback-mode events (mode
- * 0x1000) call their function when delivered; GT2 uses them for the memory card results. */
+ * 0x1000) call their function when delivered (memory card results). */
 typedef struct { uint32_t cls, spec, mode, func; int open, enabled, ready; } Event;   /* ready: mode 0x2000 delivered */
 #define MAX_EVENTS 32
 static Event g_events[MAX_EVENTS];
@@ -27,23 +27,6 @@ void bios_event_later(uint32_t cls, uint32_t spec)
 {
     if (g_npending >= 16) { logf_("BIOS: event queue full\n"); return; }
     g_pending[g_npending++] = (Pending){cls, spec, now_us() + (uint64_t)g_card_event_us};
-}
-
-/* Memory card fast path (card_fast, default on). GT2 drives the card from a task that runs once per vblank
- * (0x8007EACC, context 0x801F06E0): it looks at the result of the last sector operation and starts the next one -
- * one 128-byte sector per frame, so loading a GT mode save (254 sectors) took 4.2 s. Right after a card result is
- * delivered, the task runs once more (interrupt context, like its vblank call), so the next sector starts at once:
- * 254 sectors in 105 ms, same save state. */
-int g_card_fast = 1;   /* 1: reads only (verified), 2: writes too (saving not verified yet) */
-extern int g_card_last_write;
-/* the card task of this disc (game.h, profiles.py card_task/card_ctx); 0 when the code does not match */
-static uint32_t card_task(void)
-{
-    static int ok = -1;
-    uint32_t a = GT2_CARD_TASK;
-    if (!a) return 0;
-    if (ok < 0) ok = mem_r32(a) == GT2_CARD_TASK_W0 && mem_r32(a + 4) == GT2_CARD_TASK_W1;
-    return ok ? a : 0;
 }
 
 static void deliver(PsxCpu *c, uint32_t cls, uint32_t spec)
@@ -65,8 +48,6 @@ void bios_poll_events(PsxCpu *c)
         Pending p = g_pending[0];
         memmove(g_pending, g_pending + 1, sizeof(Pending) * (--g_npending));
         deliver(c, p.cls, p.spec);
-        if (g_card_fast && (g_card_fast >= 2 || !g_card_last_write) && p.cls == 0xF0000011u && card_task())
-            rt_callback(c, card_task());
     }
 }
 
@@ -302,15 +283,13 @@ static void bios_b0(PsxCpu *c, uint32_t n)
     case 0x50: return;                                              /* allow_new_card */
     case 0x51: {                                                    /* Krom2RawAdd(Shift-JIS) */
         /* The address of the 16x15 glyph (30 bytes) in the BIOS ROM's kanji font (non-kanji block 8140h-84BEh). There is no ROM here -
-         * reads of it give 0, so the glyphs stay blank - but the address must be a real, even ROM address: the
-         * Japanese GT2 takes Krom2RawAdd(0x8140) as its font base and computes all other glyphs from it; the old
-         * answer -1 ("no ROM") made it read halfwords at odd addresses = an address error that powered off the PSP. */
+         * reads of it give 0, so the glyphs stay blank - but the address must be a real, even ROM address (games
+         * take Krom2RawAdd(0x8140) as a font base and compute the other glyphs from it; -1 led to odd addresses). */
         uint32_t s = a0 & 0xFFFF, hi = s >> 8, lo = s & 0xFF, r = 0xBFC66000u;
         if (lo >= 0x40 && lo <= 0xFC && lo != 0x7F) {
             uint32_t col = lo - 0x40 - (lo > 0x7F);
             if (s >= 0x8140 && s <= 0x84BE) r = 0xBFC66000u + ((hi - 0x81) * 0xBC + col) * 0x1E;
-            /* the kanji block (889Fh-9872h) is packed differently; GT2 never asks for it (its own code computes the
-             * glyphs from the base) - any other code gets the base, an even ROM address */
+            /* the kanji block (889Fh-9872h) is packed differently: any other code gets the base */
         }
         c->r[2] = r;
         return;

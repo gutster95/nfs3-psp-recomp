@@ -36,7 +36,7 @@ TEXT_EXCLUDE: dict[str, list[tuple[int, int]]] = {}
 
 
 def use_profile(p) -> None:
-    """Switch to a disc (profiles.py): the constants above are the Simulation disc's defaults."""
+    """Switch to a disc (profiles.py): the constants above are defaults."""
     global BOOT_TEXT, RESIDENT_TEXT, OVERLAY_ENTRY_TABLE, SETJMP, LONGJMP, EXTRA_STARTS, EXE, TEXT_EXCLUDE
     global OVL_JUMP, EXTRA_RESUME, SWITCH_STARTS
     BOOT_TEXT, RESIDENT_TEXT, OVERLAY_ENTRY_TABLE = p.boot_text, p.resident_text, p.overlay_entry_table
@@ -231,7 +231,7 @@ def _code_constants(im: Image, text: list[tuple[int, int]]) -> set[int]:
 
 def _overlay_jump_targets(im: Image, text: list[tuple[int, int]]) -> set[int]:
     """Addresses passed in a1 to the "load overlay a0 and longjmp to a1" function (OVL_JUMP): code of the overlay
-    being loaded, not of the calling module (Arcade disc: ovl1 passes ovl0's 0x80011f64, which in ovl1 lies in the
+    being loaded, not of the calling module (e.g. ovl1 passing ovl0's 0x80011f64, which in ovl1 lies in the
     middle of a switch)."""
     out = set()
     if OVL_JUMP is None:

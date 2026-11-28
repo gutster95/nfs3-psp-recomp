@@ -1,4 +1,4 @@
-"""Convert the user's disc image into the PSP data pack ``GT2.PAK`` (built once on the PC).
+"""Convert the user's disc image into the PSP data pack ``NFS3.PAK`` (built once on the PC).
 
 The pack holds only what the game reads, in a compact, directly addressable layout:
 
@@ -11,7 +11,7 @@ The pack holds only what the game reads, in a compact, directly addressable layo
 
 Format (little endian)::
 
-    char  magic[8]  = "GT2PAK1\\0"
+    char  magic[8]  = "NFS3PAK1\\0"
     u32   run_count
     u32   total_sectors        (highest LBA + 1)
     run[run_count]: u32 lba, u32 count, u32 offset, u8 subheader[4], u16 stride, u16 reserved
@@ -28,7 +28,7 @@ from pathlib import Path
 
 from .disc import RAW_SECTOR, Disc
 
-MAGIC = b"GT2PAK1\0"
+MAGIC = b"NFS3PAK1\0"
 RUN = struct.Struct("<III4sHH")
 HEADER = struct.Struct("<8sII")
 FORM2 = 0x20
@@ -42,7 +42,7 @@ def build_pack(disc: Disc, out: Path, skip: list[tuple[int, int]]) -> dict:
     tmp = out.with_suffix(".tmp")
     data = open(tmp, "wb")
     end = disc.sector_count
-    # Form 1 sectors whose subheader changes every few sectors (STR movie streams on the Arcade disc: one table entry
+    # Form 1 sectors whose subheader changes every few sectors (STR movie streams: one table entry
     # per sector, 163k runs) are stored raw like Form 2 (2336 bytes with their subheader): one run for the stream.
     subs = [disc.raw(a)[16:20] for a in range(end)]
     short = bytearray(end)

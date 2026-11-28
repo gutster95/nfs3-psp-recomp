@@ -44,133 +44,9 @@ static void seen(uint32_t off, const char *rw, uint32_t v)
 
 void raise_irq(int bit) { g_i_stat |= 1u << bit; }
 
-int g_fps60;   /* settings.txt fps60: frame interval 1 instead of 2 (recomp.py, Silent's 60 FPS cheat); experiment */
-int g_fx60 = -1;  /* fps60_effects: mirror and tire smoke on/off (-1: by mode, main.c) */
-int g_lowlod = -1; /* lowlod: other cars always at the lowest LOD (recomp.py; -1: by mode, main.c) */
-int g_track_lod;  /* track_lod: distance classes with the full scenery model (0 = game: 3, replays all) */
-int g_performance;   /* performance=1: fps60, fps60_effects=0, lowlod=1 (main.c) */
-
-/* the race frame interval byte (0x801D5864 on the Simulation disc; Arcade: 0x5A0 lower, all references to the race
- * display struct 0x801D585C/0x801D52BC moved alike, src/gt2psp/profiles.py) */
-static const uint32_t g_interval = GT2_INTERVAL;   /* game.h (profiles.py interval) */
-int g_fstep_log;   /* settings.txt fstep_log=1 (rt_frame_step diagnostics) */
-static int g_fps60_patched;   /* the frame interval currently 1 is ours (was 2) */
-int g_fps60_dyn = 1;          /* settings.txt fps60_dynamic: game time step = vblanks that really passed */
-uint32_t g_step_hist[4];      /* statistics: time steps given (1, 2, 3+) and frames with debt */
-
-/* Frame flip hooks (recomp.py, 0x800809b0, disp = the game's display struct, struct+24 = interval). At 60 fps the game
- * simulates one vblank of time per frame; a frame that took two vblanks ran the game in slow motion. fps60_dynamic:
- * before the wait the interval is 1 (no frame is stretched to two vblanks), after it the vblanks the frame really
- * took (1 or 2, more is carried over, at most 4) - the next frame simulates that much time, like the game's own
- * 30 fps mode with interval 2. The frame rate floats between 30 and 60, game time follows real time. */
-static int g_dyn_owned;         /* the interval byte is managed here (io_vblank leaves it alone) */
-static uint32_t g_dyn_wait;     /* RAM offset of the display struct's wait byte we manage (0: none) */
-/* fps60_auto (default on): stable frame rates. Frames that miss 60 fps alternate 1 and 2 vblanks (judder). When a
- * scene keeps missing (3 of the last 32 frames), the game is locked to 30 fps (every frame waits 2 vblanks); it goes
- * back to 60 once every frame of two seconds was ready in 15.5 ms (work = end of the previous wait to the start of
- * this one, including the wait for the Media Engine). The time step follows real time in both. */
-int g_fps60_auto = 0;   /* default "always 60" in performance mode (user's choice 2026-11-21) */
-int g_lock30;                 /* currently locked to 30 fps (fps counter, statistics) */
-uint32_t g_lock_switches;
-void rt_frame_step(uint32_t disp, int after_wait)
-{
-    static uint32_t last;
-    static int debt;
-    uint32_t a = (disp & 0x1FFFFF) + 24;
-    {
-        static uint32_t seen[8];
-        int k;
-        for (k = 0; k < 8 && seen[k] && seen[k] != disp; k++) {}
-        if (k < 8 && !seen[k]) {
-            seen[k] = disp;
-            logf_("frame flip: display struct %08x, interval %u, step byte %u (vblank %u)\n", (unsigned)disp,
-                  (unsigned)g_ram[a & 0x1FFFFF], (unsigned)g_ram[(a + 8) & 0x1FFFFF], (unsigned)g_vblank_count);
-        }
-    }
-    /* the wait uses a copy of the interval in the display struct (a stack variable); the simulation reads the
-     * global interval at 0x801D5864 */
-    const uint32_t G = g_interval;
-    if (!g_fps60 || !g_fps60_dyn) {
-        if (g_dyn_owned) {
-            g_ram[G] = (uint8_t)(g_fps60 ? 1 : 2);
-            /* the wait byte we set to 1 must go back too: with wait 1 and the game's step 2 the race ran at 60 fps
-             * with 30 fps time steps (double speed), and 30 fps could not be switched back on */
-            if (!g_fps60 && g_dyn_wait == a && a < PSX_RAM_SIZE) g_ram[a] = 2;
-            g_dyn_owned = 0;
-        }
-        g_dyn_wait = 0;
-        return;
-    }
-    static uint64_t t_aw;                             /* end of the previous wait */
-    static uint32_t win_n, win_slow, ok_windows, miss_hist;
-    if (!after_wait) {
-        if (g_ram[G] == 1 || g_dyn_owned) {
-            g_dyn_owned = 1;
-            if (g_fps60_auto && t_aw) {
-                uint64_t work = now_us() - t_aw;
-                win_n++;
-                win_slow += work > GT2_VBLANK_US - 1183;   /* 15.5 ms at 59.94 Hz, 18.8 ms at PAL 50 Hz */
-                if (g_lock30 && win_n >= 60) {        /* ~2 s at 30 fps: all frames fast enough for 60? */
-                    ok_windows = win_slow ? 0 : ok_windows + 1;
-                    if (ok_windows >= 1) { g_lock30 = 0; g_lock_switches++; miss_hist = 0; ok_windows = 0; }
-                    win_n = win_slow = 0;
-                } else if (!g_lock30 && win_n >= 120) {
-                    win_n = win_slow = 0;
-                }
-            }
-            /* the wait: one vblank, or two when locked to 30 fps */
-            if (a < PSX_RAM_SIZE && (g_ram[a] == g_ram[G] || g_dyn_wait == a)) {
-                g_ram[a] = (uint8_t)(g_fps60_auto && g_lock30 ? 2 : 1);
-                g_dyn_wait = a;
-            }
-        }
-        return;
-    }
-    uint32_t now = g_vblank_count, el = last ? now - last : 1;
-    last = now;
-    t_aw = now_us();
-    if (g_fstep_log) {   /* settings.txt fstep_log=1: the frame step state about once a second */
-        static uint32_t n;
-        if ((n++ % 60) == 0)
-            logf_("fstep: disp %08x wait %u interval@%06x %u el %u owned %d fps60 %d lock30 %d\n", (unsigned)disp,
-                  (unsigned)g_ram[a & 0x1FFFFF], (unsigned)G, (unsigned)g_ram[G], (unsigned)el, g_dyn_owned, g_fps60,
-                  g_lock30);
-    }
-    if (!g_dyn_owned) return;
-    if (g_fps60_auto && !g_lock30) {                  /* misses of the last 32 frames (bit history) */
-        miss_hist = (miss_hist << 1) | (el >= 2);
-        if (__builtin_popcount(miss_hist) >= 3) {
-            g_lock30 = 1; g_lock_switches++; win_n = win_slow = 0; ok_windows = 0;
-        }
-    }
-    int step = (int)el + debt;
-    if (step < 1) step = 1;
-    int give = step > 2 ? 2 : step;
-    debt = step - give;
-    if (debt > 4) debt = 4;
-    g_ram[G] = (uint8_t)give;
-    g_step_hist[give]++;
-    if (debt) g_step_hist[3]++;
-}
-
-/* settings menu (menu.c) switched fps60: back to the game's interval 2 if we had made it 1 */
-void io_fps60_changed(void)
-{
-    if (!g_fps60 && g_fps60_patched && g_ram[g_interval] == 1) g_ram[g_interval] = 2;
-    g_fps60_patched = 0;
-}
-
-int g_fps60_flip[4];   /* settings.txt fps60_flip1..4: test - toggle fps60 at these vblanks, like the settings menu */
 void io_vblank(void)
 {
     g_vblank_count++;
-    for (int i = 0; i < 4; i++)
-        if (g_fps60_flip[i] && g_vblank_count == (uint32_t)g_fps60_flip[i]) {
-            g_fps60 ^= 1;
-            io_fps60_changed();
-            logf_("fps60_flip: fps60 %d at vblank %u\n", g_fps60, (unsigned)g_vblank_count);
-        }
-    if (g_fps60 && !g_dyn_owned && g_ram[g_interval] == 2) { g_ram[g_interval] = 1; g_fps60_patched = 1; }
     card_tick();
     raise_irq(0);
     gpu_present();
@@ -385,7 +261,7 @@ static uint32_t timer_count(int t)
     uint64_t us = now_us();
     uint32_t mode = IO32(0x1104 + t * 0x10);
     uint32_t v;
-    if (t == 1 && (mode & 0x100)) v = (uint32_t)(us / GT2_HBLANK_US); /* hblank: ~15734 Hz, PAL 15625 Hz */
+    if (t == 1 && (mode & 0x100)) v = (uint32_t)(us / NFS3_HBLANK_US); /* hblank: ~15734 Hz, PAL 15625 Hz */
     else if (t == 2 && (mode & 0x200)) v = (uint32_t)(us * 33869 / 8000); /* sysclk/8 */
     else v = (uint32_t)(us * 33869 / 1000);                           /* sysclk 33.8688 MHz */
     uint32_t target = IO32(0x1108 + t * 0x10) & 0xFFFF;
@@ -406,7 +282,7 @@ void io_timers_tick(uint64_t t)
             seen_mode[n] = mode; seen_target[n] = target;
             period[n] = 0;
             if ((mode & 0x10) && target) {
-                double hz = (n == 1 && (mode & 0x100)) ? 1e6 / GT2_HBLANK_US
+                double hz = (n == 1 && (mode & 0x100)) ? 1e6 / NFS3_HBLANK_US
                           : (n == 2 && (mode & 0x200)) ? 33868800.0 / 8 : 33868800.0;
                 period[n] = (uint64_t)((target + 1) * 1e6 / hz);
                 if (!period[n]) period[n] = 1;
@@ -425,37 +301,11 @@ void io_timers_tick(uint64_t t)
 
 /* ---- register access ---------------------------------------------------------------------------------- */
 
-/* The BIOS ROM's kanji font (Japanese GT2 draws its texts with it): there is no ROM here, KANJI.BIN next to the
- * EBOOT stands in for 0x1FC64000-0x1FC7FFFF (scripts/make_kanji.py: a free JIS bitmap font at the addresses the
- * game computes). Without the file the glyphs read as 0 (blank). Loaded on the first read. */
-#define KANJI_LO 0x1FC64000u
-#define KANJI_HI 0x1FC80000u
-static uint32_t kanji_rom(uint32_t p, int size)
-{
-    static uint8_t *rom;
-    static int tried;
-    if (!tried) {
-        tried = 1;
-        char path[300];
-        snprintf(path, sizeof path, "%sKANJI.BIN", g_basedir);
-        FILE *f = fopen(path, "rb");
-        if (f) {
-            rom = malloc(KANJI_HI - KANJI_LO);
-            if (rom && fread(rom, 1, KANJI_HI - KANJI_LO, f) != KANJI_HI - KANJI_LO) { free(rom); rom = 0; }
-            fclose(f);
-        }
-        logf_("kanji: %s\n", rom ? "KANJI.BIN loaded" : "no KANJI.BIN - kanji stay blank");
-    }
-    if (!rom || p < KANJI_LO || p + size > KANJI_HI) return 0;
-    const uint8_t *b = rom + (p - KANJI_LO);
-    return size == 1 ? b[0] : size == 2 ? (uint32_t)(b[0] | b[1] << 8) : (uint32_t)(b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24);
-}
-
 static uint32_t io_read(uint32_t a, int size)
 {
     uint32_t p = a & 0x1FFFFFFFu;
     if (p < 0x1F801000u || p >= 0x1F803000u) {
-        if (p >= 0x1FC00000u && p < 0x1FC80000u) return kanji_rom(p, size);   /* BIOS ROM */
+        if (p >= 0x1FC00000u && p < 0x1FC80000u) return 0;   /* BIOS ROM: there is none (HLE BIOS) */
         logf_("read%d from unmapped %08x\n", size * 8, (unsigned)a);
         return 0;
     }
@@ -550,7 +400,7 @@ void io_w8(uint32_t a, uint32_t v) { io_write(a, v, 1); }
 void io_w16(uint32_t a, uint32_t v) { io_write(a, v, 2); }
 void io_w32(uint32_t a, uint32_t v) { io_write(a, v, 4); }
 
-/* Out-of-line paths of the checked accessors (gt2rt.h): low KB of RAM -> dummy area, scratchpad, I/O. */
+/* Out-of-line paths of the checked accessors (nfs3rt.h): low KB of RAM -> dummy area, scratchpad, I/O. */
 static uint8_t g_lowram[0x400] __attribute__((aligned(4)));
 static uint8_t *slow_ptr(uint32_t a)
 {
@@ -566,7 +416,7 @@ void mem_slow_w8(uint32_t a, uint32_t v) { uint8_t *h = slow_ptr(a); if (h) *h =
 void mem_slow_w16(uint32_t a, uint32_t v) { uint8_t *h = slow_ptr(a); if (h) *(uint16_t *)h = (uint16_t)v; else io_w16(a, v); }
 void mem_slow_w32(uint32_t a, uint32_t v) { uint8_t *h = slow_ptr(a); if (h) *(uint32_t *)h = v; else io_w32(a, v); }
 
-/* ---- memory profile (GT2_MEMPROF builds of the generated code, see gt2rt.h) ------------------------------- */
+/* ---- memory profile (NFS3_MEMPROF builds of the generated code, see nfs3rt.h) ------------------------------- */
 
 #define MP_SLOTS 8192
 static uint32_t g_mp_fn[MP_SLOTS];

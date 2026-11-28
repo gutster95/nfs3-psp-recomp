@@ -8,7 +8,7 @@ enum { PH_GAME, PH_GTE, PH_GPU, PH_PRESENT, PH_IRQ, PH_CD, PH_OTHER, PH_GE_TEX, 
 #define g_phase (*(volatile int *)0x00013FFCu)
 void prof_init(void);
 
-#ifdef GT2_ME_PROF
+#ifdef NFS3_ME_PROF
 /* Media Engine profile (profiling builds): the ME has no running timer or cycle counter, so on the ME every phase
  * switch also writes the phase to a word in the shared block (uncached); the main CPU's profiler thread samples it
  * (prof.c). Phase 12 = the ME waits for a command. */

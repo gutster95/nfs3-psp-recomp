@@ -17,18 +17,18 @@ volatile uint32_t g_poll_fn;
 #define FN_SLOTS 4096
 static uint32_t g_fn_addr[FN_SLOTS], g_fn_cnt[FN_SLOTS];
 
-#ifdef GT2_ME_PROF
+#ifdef NFS3_ME_PROF
 static uint32_t g_meph[16], g_metotal;
 #endif
-#ifdef GT2_ME_FPROF
+#ifdef NFS3_ME_FPROF
 static uint32_t g_mf_addr[512], g_mf_cnt[512];
 #endif
 
 static void sample(void)
 {
-#ifdef GT2_ME_PROF
+#ifdef NFS3_ME_PROF
     { extern int g_me_active; if (g_me_active) { g_meph[*g_me_phase_uc & 15]++; g_metotal++; } }
-#ifdef GT2_ME_FPROF
+#ifdef NFS3_ME_FPROF
     {   /* ME function samples (innermost instrumented function, me.c) */
         extern int g_me_active;
         uint32_t fn = g_me_active ? g_me_phase_uc[1] : 0;
@@ -45,7 +45,7 @@ static void sample(void)
     if (ph < 0 || ph >= PH_COUNT) ph = PH_OTHER;
     g_ph[ph]++;
     g_total++;
-#ifdef GT2_POLL_FN
+#ifdef NFS3_POLL_FN
     if (ph != PH_GAME && ph != PH_IRQ) return;
     uint32_t fn = g_poll_fn ^ (ph == PH_IRQ ? 0x40000000u : 0x80000000u);   /* loop that polled last; 0x4x: in an IRQ */
 #else
@@ -65,7 +65,7 @@ static void report(void)
     logf_("profile (%u samples):", (unsigned)g_total);
     for (int i = 0; i < PH_COUNT; i++) logf_(" %s %u%%", NAMES[i], (unsigned)(g_ph[i] * 100 / g_total));
     logf_("\n");
-#ifdef GT2_ME_PROF
+#ifdef NFS3_ME_PROF
     if (g_metotal) {
         static const char *const MN[13] = {"game", "GTE", "GPU walk/lists", "present", "IRQ", "CD", "other", "tex setup",
                                            "draw emit", "prim decode", "touch", "GE sync wait", "idle (no command)"};
@@ -76,7 +76,7 @@ static void report(void)
         g_metotal = 0;
     }
 #endif
-#ifdef GT2_ME_FPROF
+#ifdef NFS3_ME_FPROF
     for (int k = 0; k < 40; k++) {
         int best = -1;
         for (int j = 0; j < 512; j++) if (g_mf_cnt[j] && (best < 0 || g_mf_cnt[j] > g_mf_cnt[best])) best = j;

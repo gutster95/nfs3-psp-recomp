@@ -1,8 +1,6 @@
 /* In-game settings menu: L + R + SELECT opens it anywhere (title, menus, race). The game thread stops inside rt_poll
  * while the menu is open (the game is paused, SPU output muted); the menu is drawn with pspdebug's 8x8 font into the
- * picture on screen. Every option takes effect at once; closing writes them to settings.txt.
- * The picture mode (30 / 60 fps) is chosen in the launcher before the game starts and only shown here; 16:9 is on by
- * default (settings.txt widescreen=0 for 4:3). Switching 30 -> 60 fps during a race ran the game at double speed. */
+ * picture on screen. Every option takes effect at once; closing writes them to settings.txt. */
 #include <stdio.h>
 #include <string.h>
 #include <pspctrl.h>
@@ -11,21 +9,18 @@
 #include <pspkernel.h>
 #include "rt.h"
 #include "game.h"
-#ifndef GT2_RACE_BUTTONS   /* game.h of builds generated before 2026-11-27 */
-#define GT2_RACE_BUTTONS 1
-#endif
 
-extern int g_fps60, g_fx60, g_lowlod, g_show_fps, g_lr_shift, g_race_buttons;
+extern int g_show_fps, g_lr_shift;
 extern volatile int g_spu_paused;
 
 #define COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT)
 
-enum { M_FX, M_LOD, M_FPS, M_LR, M_RB, M_CLOSE, M_COUNT };
+enum { M_FPS, M_LR, M_CLOSE, M_COUNT };
 
-/* Only the menu's own keys are rewritten; every other line of settings.txt (mode, 16:9, test options) is kept. */
+/* Only the menu's own keys are rewritten; every other line of settings.txt (test options) is kept. */
 static void save_settings(void)
 {
-    static const char *const KEYS[] = {"fps60_effects", "lowlod", "fps", "lr_shift", "race_buttons"};
+    static const char *const KEYS[] = {"fps", "lr_shift"};
     char path[300], keep[2048] = "", line[256];
     snprintf(path, sizeof path, "%ssettings.txt", g_basedir);
     FILE *f = fopen(path, "r");
@@ -47,64 +42,47 @@ static void save_settings(void)
     f = fopen(path, "w");
     if (!f) { logf_("menu: cannot write %s\n", path); return; }
     fputs(keep, f);
-    fprintf(f, "fps60_effects=%d\nlowlod=%d\nfps=%d\nlr_shift=%d\nrace_buttons=%d\n", g_fx60, g_lowlod, g_show_fps,
-            g_lr_shift, g_race_buttons);
+    fprintf(f, "fps=%d\nlr_shift=%d\n", g_show_fps, g_lr_shift);
     fclose(f);
-    logf_("menu: settings saved (effects %d, lowlod %d, fps %d, lr_shift %d, race_buttons %d)\n", g_fx60, g_lowlod,
-          g_show_fps, g_lr_shift, g_race_buttons);
+    logf_("menu: settings saved (fps %d, lr_shift %d)\n", g_show_fps, g_lr_shift);
 }
-
-/* EU / JP builds: gas and brake are on X / square already - no "Race buttons" item (game.h GT2_RACE_BUTTONS) */
-static int shown(int item) { return item != M_RB || GT2_RACE_BUTTONS; }
 
 static void toggle(int item)
 {
     switch (item) {
-    case M_FX: g_fx60 ^= 1; break;
-    case M_LOD: g_lowlod ^= 1; break;
     case M_FPS: g_show_fps ^= 1; break;
     case M_LR: g_lr_shift ^= 1; break;
-    case M_RB: g_race_buttons ^= 1; break;
     }
 }
 
 static void draw(uint32_t *base, int sel)
 {
     char v[M_COUNT][40];
-    snprintf(v[M_FX], 40, "%s", g_fx60 ? "on" : "off");
-    snprintf(v[M_LOD], 40, "%s", g_lowlod ? "low" : "normal");
     snprintf(v[M_FPS], 40, "%s", g_show_fps ? "on" : "off");
-    snprintf(v[M_LR], 40, "%s", g_lr_shift ? "shift (L2/R2)" : "views (L1/R1)");
-    snprintf(v[M_RB], 40, "%s", g_race_buttons ? "X gas, square brake" : "as the game");
+    snprintf(v[M_LR], 40, "%s", g_lr_shift ? "L2 / R2" : "L1 / R1");
     v[M_CLOSE][0] = 0;
-    static const char *const NAMES[M_COUNT] = {"Mirror + smoke", "Opponent car detail", "FPS / CPU counter",
-                                               "L / R buttons", "Race buttons", "Close and save"};
+    static const char *const NAMES[M_COUNT] = {"FPS / CPU counter", "L / R buttons", "Close and save"};
     pspDebugScreenSetBase(base);
     pspDebugScreenSetBackColor(0xFF301000);
     pspDebugScreenSetTextColor(0xFFFFFFFF);
     int x0 = 8, y0 = 8;
-    for (int y = y0 - 1; y <= y0 + M_COUNT + 7; y++) {     /* panel background */
+    for (int y = y0 - 1; y <= y0 + M_COUNT + 6; y++) {     /* panel background */
         pspDebugScreenSetXY(x0 - 1, y);
         pspDebugScreenPrintData("                                              ", 46);
     }
     pspDebugScreenSetXY(x0, y0);
-    pspDebugScreenPrintf("GT2 PSP - Settings");
-    pspDebugScreenSetXY(x0, y0 + 1);
-    pspDebugScreenSetTextColor(0xFFA0A0A0);
-    pspDebugScreenPrintf("Mode: %s", g_fps60 ? (GT2_PAL ? "Performance (50 fps)" : "Performance (60 fps)")
-                                            : (GT2_PAL ? "Quality (25 fps)" : "Quality (30 fps)"));
-    for (int i = 0, row = 0; i < M_COUNT; i++) {
-        if (!shown(i)) continue;
-        pspDebugScreenSetXY(x0, y0 + 3 + row++);
+    pspDebugScreenPrintf("Need for Speed III PSP - Settings");
+    for (int i = 0; i < M_COUNT; i++) {
+        pspDebugScreenSetXY(x0, y0 + 2 + i);
         pspDebugScreenSetTextColor(i == sel ? 0xFF40FFFF : 0xFFFFFFFF);
         pspDebugScreenPrintf("%c %-22s %s", i == sel ? '>' : ' ', NAMES[i], v[i]);
     }
     pspDebugScreenSetTextColor(0xFFA0A0A0);
-    pspDebugScreenSetXY(x0, y0 + M_COUNT + 4);
+    pspDebugScreenSetXY(x0, y0 + M_COUNT + 3);
     pspDebugScreenPrintf("Up/Down select, X/Left/Right change");
+    pspDebugScreenSetXY(x0, y0 + M_COUNT + 4);
+    pspDebugScreenPrintf("SELECT + L/R: the other pair of L/R");
     pspDebugScreenSetXY(x0, y0 + M_COUNT + 5);
-    pspDebugScreenPrintf("Mode: in the start menu");
-    pspDebugScreenSetXY(x0, y0 + M_COUNT + 6);
     pspDebugScreenPrintf("O / START / L+R+SELECT: back to the game");
 }
 
@@ -131,8 +109,8 @@ static void run(void)
         uint32_t b = buttons(), e = b & ~prev;
         prev = b;
         if ((b & COMBO) == COMBO || (e & (PSP_CTRL_CIRCLE | PSP_CTRL_START))) break;
-        if (e & PSP_CTRL_UP) do sel = (sel + M_COUNT - 1) % M_COUNT; while (!shown(sel));
-        if (e & PSP_CTRL_DOWN) do sel = (sel + 1) % M_COUNT; while (!shown(sel));
+        if (e & PSP_CTRL_UP) sel = (sel + M_COUNT - 1) % M_COUNT;
+        if (e & PSP_CTRL_DOWN) sel = (sel + 1) % M_COUNT;
         if (e & (PSP_CTRL_CROSS | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
             if (sel == M_CLOSE) { if (e & PSP_CTRL_CROSS) break; }
             else toggle(sel);

@@ -1,10 +1,10 @@
 /* Memory card storage through the PSP's own save data utility (sceUtilitySavedata).
  *
- * The 128 KB card image is one PSP save (ms0:/PSP/SAVEDATA/GT2PSP00000CARD1/, file MEMCARD.BIN) with title, detail
+ * The 128 KB card image is one PSP save (ms0:/PSP/SAVEDATA/NFS3PSP00000CARD1/, file MEMCARD.BIN) with title, detail
  * text and an icon, so it shows up in the XMB under Saved Data and can be copied or deleted there. The auto modes
- * are used: no PSP dialog appears, GT2's own memory card screens stay the only UI.
+ * are used: no PSP dialog appears, the game's own memory card screens stay the only UI.
  *  - Load: once at startup, blocking (before the game runs).
- *  - Save: asynchronously. GT2 writes the card sector by sector; once no sector has been written for a second the
+ *  - Save: asynchronously. The game writes the card sector by sector; once no sector has been written for a second the
  *    game is done, a snapshot of the image is saved in the background (savedata_tick, every vblank). Writes during
  *    a running save simply schedule the next one. */
 #include <string.h>
@@ -16,7 +16,7 @@
 #include "save_icon.h"
 #include "game.h"
 
-#define GAME_NAME GT2_SAVE_GAME   /* 9 characters like a product code; one per edition (game.h, profiles.py) */
+#define GAME_NAME NFS3_SAVE_GAME   /* 9 characters like a product code; one per edition (game.h, profiles.py) */
 #define SAVE_NAME "00CARD1"
 #define FILE_NAME "MEMCARD.BIN"
 
@@ -53,10 +53,10 @@ static void setup(int mode, void *buf)
     g_sp.dataBuf = buf;
     g_sp.dataBufSize = SAVEDATA_CARD_SIZE;
     g_sp.dataSize = SAVEDATA_CARD_SIZE;
-    strcpy(g_sp.sfoParam.title, GT2_TITLE " (PSP)");
+    strcpy(g_sp.sfoParam.title, NFS3_TITLE " (PSP)");
     strcpy(g_sp.sfoParam.savedataTitle, "Memory Card 1");
-    strcpy(g_sp.sfoParam.detail, "PlayStation memory card (slot 1) of the GT2 PSP port: GT mode progress, garage, "
-                                  "licenses and settings.");
+    strcpy(g_sp.sfoParam.detail, "PlayStation memory card (slot 1) of the NFS3 PSP port: game progress, records, "
+                                  "unlocked cars and tracks, settings.");
     g_sp.sfoParam.parentalLevel = 1;
     g_sp.icon0FileData.buf = (void *)g_save_icon;
     g_sp.icon0FileData.bufSize = sizeof g_save_icon;

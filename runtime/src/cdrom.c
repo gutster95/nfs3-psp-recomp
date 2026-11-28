@@ -1,5 +1,5 @@
-/* PS1 CD-ROM controller at register level (nocash psx-spx), backed by the data pack GT2.PAK that the PC tool
- * `python -m gt2psp pack` builds from the user's disc (see src/gt2psp/pack.py for the format). Sectors are served
+/* PS1 CD-ROM controller at register level (nocash psx-spx), backed by the data pack NFS3.PAK that the PC tool
+ * `python -m nfs3psp pack` builds from the user's disc (see src/nfs3psp/pack.py for the format). Sectors are served
  * as fast as the game takes them; only XA streaming keeps the real 2x rate.
  *
  * Responses are queued with a delay and delivered one at a time: the next response is only raised after the
@@ -112,13 +112,9 @@ void cdrom_init(void)
     char path[320];
     snprintf(path, sizeof path, "%spakpath.txt", g_basedir);
     FILE *pf = fopen(path, "r");          /* tests through PSPLink: read the pack from the memory stick, not USB */
-    if (!pf || !fgets(path, sizeof path, pf)) snprintf(path, sizeof path, "%s%s", g_basedir, GT2_PAK_NAME);
+    if (!pf || !fgets(path, sizeof path, pf)) snprintf(path, sizeof path, "%s%s", g_basedir, NFS3_PAK_NAME);
     if (pf) fclose(pf);
     path[strcspn(path, "\r\n")] = 0;
-    if (g_game == GAME_ARC) {                 /* pakpath.txt names GT2.PAK: the Arcade pack lies next to it */
-        size_t n = strlen(path);
-        if (n >= 7 && !strcmp(path + n - 7, "GT2.PAK")) snprintf(path + n - 7, sizeof path - (n - 7), "GT2A.PAK");
-    }
     if (g_cd_legacy) {   /* 0.75 ms sectors, 600 us ACK, 2 ms Pause/Seek, 1 ms first sector, no interrupt gating */
         g_period_us = 750; g_cd_ack_us = 600; g_cd_pause_us = 2000; g_cd_seek_us = 2000; g_cd_first_us = 1000;
         logf_("cd: legacy timing\n");
@@ -126,7 +122,7 @@ void cdrom_init(void)
     g_cache = memalign(64, 2 * CACHE_SIZE);
     g_pak = sceIoOpen(path, PSP_O_RDONLY, 0);
     struct { char magic[8]; uint32_t nruns, total; } h;
-    if (g_pak < 0 || sceIoRead(g_pak, &h, sizeof h) != sizeof h || memcmp(h.magic, "GT2PAK1", 8) || h.nruns > 4096) {
+    if (g_pak < 0 || sceIoRead(g_pak, &h, sizeof h) != sizeof h || memcmp(h.magic, "NFS3PAK1", 8) || h.nruns > 4096) {
         logf_("no data pack (%s)\n", path);
         if (g_pak >= 0) sceIoClose(g_pak);
         g_pak = -1;
@@ -312,7 +308,7 @@ static void command(uint8_t cmd)
         break;
     case 0x07: g_stat |= 0x02; push_stat(ACK, 3); push_stat(50000, 2); break;  /* MotorOn */
     case 0x08: stop_reading(); push_stat(ACK, 3); g_stat &= ~0x02; push_stat(100000, 2); break;  /* Stop */
-    case 0x09: push_stat(ACK, 3); stop_reading(); push_stat((uint64_t)g_cd_pause_us, 2); break;    /* Pause (a drive takes ~30 ms; GT2 pauses after every read) */
+    case 0x09: push_stat(ACK, 3); stop_reading(); push_stat((uint64_t)g_cd_pause_us, 2); break;    /* Pause (a drive takes ~30 ms) */
     case 0x0A:                                                              /* Init */
         g_mode = 0x20;
         stop_reading();
@@ -502,7 +498,7 @@ void cdrom_write(uint32_t reg, uint32_t v)
             }
             /* the sector buffer stays loadable until the next sector replaces it: NFS3's movie streaming reads a
              * sector's header, resets the FIFO (BFRD 0) and requests the sector again from its start (as on the
-             * real drive / DuckStation; GT2 only ever loaded a sector once) */
+             * real drive / DuckStation) */
             if ((g_data_ready || g_buf_len) && g_data_pos >= g_data_len) {
                 memcpy(g_data, g_buf, g_buf_len);
                 g_data_len = g_buf_len;

@@ -172,7 +172,7 @@ static inline uint32_t page_ver(int pg)
     if (g_page_dirty & bit) { g_page_dirty &= ~bit; g_page_ver_[pg]++; }
     return g_page_ver_[pg];
 }
-/* Finer versions for CLUTs, 64x32 blocks: GT2 keeps palettes in rows 480-511, in the same 64x256 pages as the frame
+/* Finer versions for CLUTs, 64x32 blocks: games keep palettes in rows 480-511, in the same 64x256 pages as the frame
  * buffers, so page versions changed with every primitive drawn and each CLUT was converted again on every use. */
 #define g_blk_ver_ H.blk_ver
 #define g_blk_dirty H.blk_dirty
@@ -749,9 +749,9 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
 
 /* Hi-res and the perspective-correct 3D pass are off by default: on the real PSP the GE's transform mode drops
  * or distorts parts of the 3D scene (fine in PPSSPP); everything is drawn in through mode then (settings.txt can
- * enable them for experiments). Widescreen (16:9 HUD + view window patches) works at 1x and is on by default (the
- * release has no settings.txt; `widescreen=0` there gives 4:3). */
-int g_hires = 0, g_widescreen = 1;
+ * enable them for experiments). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
+ * window patch yet. */
+int g_hires = 0, g_widescreen = 0;
 int g_disp24;                    /* the display area is in 24-bit mode (gpu.c, GP1(08) bit 4) */
 static uint16_t *g_conv24;       /* 512x512 15-bit texture for the 24-bit display mode (present_scaled) */
 static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converted into g_conv24, new data in it */
@@ -760,7 +760,6 @@ typedef struct {
     int x, y, w, h, used, drawn, band_clear, n3d_cur, n3d_last;
     float kx2, ox2, kx3, ox3, ky, oy;   /* precomputed mappings PS1 -> PSP pixels (2D centre / 3D full width) */
 } Frame;
-int g_hud_anchor = 1;   /* widescreen: squeeze the race HUD back to 4:3 proportions, anchored to the edges */
 static Frame g_frames[2];
 static int g_frame_gen;   /* bumped whenever a frame's mapping changes */
 
@@ -783,12 +782,6 @@ void ge_note_read(int x, int y, int w, int h)
 }
 
 typedef struct { uint16_t u, v; uint32_t c; float x, y, z; } HVtx;
-/* filtered 16:9 HUD elements: float texture coordinates shifted down half a texel. The HUD is not scaled vertically
- * and the GE samples a pixel at its texture coordinate's texel edge: with bilinear filtering every row was blended
- * with the row above (the black line above the minimap was the row above its 96x96 bitmap). Shifted, each screen row
- * hits a texel row centre. (Insetting every element by half a texel made the small glyphs thinner.) */
-typedef struct { float u, v; uint32_t c; float x, y, z; } FVtx;
-#define FFMT (GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D)
 typedef struct { float u, v; uint32_t c; float x, y, z; } PVtx;
 #define PFMT (GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D)
 #define HFMT (GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D)
@@ -842,171 +835,10 @@ static int xy_find(uint32_t xy)
 
 static int is_3d_xy(uint32_t xy) { return xy_find(xy) >= 0; }
 
-/* ---- 16:9 HUD ----------------------------------------------------------------------------------------------------
- * With widescreen the game renders its 3D view anamorphic (recomp.py view window patches) and the presentation
- * stretches the 320-pixel picture to the full 16:9 screen. 2D HUD elements would be stretched too: while gpu_walk
- * reports the race HUD (g_hud_mode), each element is squeezed by 3/4 towards its anchor - the left or right edge of
- * the drawing area for elements entirely in its outer 30%, the centre for all others - so it keeps its 4:3 shape and
- * edge elements keep their distance to the screen edge. Elements wider than half the screen (fades, banners) stay
- * as they are. Elements that touch or overlap within a frame form a group with one anchor (text drawn glyph by glyph,
- * the minimap's segments and their black shadow pass): deciding per primitive tore the minimap apart where it
- * crosses the 30% limit. */
-int g_hud_mode;
-#define HUD_GROUPS 32
-static struct { int16_t lo, hi, y0, y1, anchor, kind; } g_hg[HUD_GROUPS];
-static int g_nhg;
-static int g_hud_rec = -1;   /* deferred HUD (hud_record): recording of this frame, -1 = not chosen yet */
-
-static uint32_t g_race_vblank;
-static int g_race_valid;
-int g_ws_menus;   /* settings.txt widescreen_menus=1: all screens 16:9 (Silent's patches for every 3D screen, 2D stretched) */
-
-void ge_hud_begin(void)
-{
-    g_race_vblank = ME_UC(g_vblank_count);
-    g_race_valid = 1;
-    g_hud_mode = g_hud_anchor;
-    g_nhg = 0;
-    g_hud_rec = -1;                                   /* hud_record picks the recording at the first primitive */
-}
-
-/* 16:9 presentation: in races (race HUD layer seen in the last half second) or everywhere with widescreen_menus */
-int ge_wide_now(void)
-{
-    return g_widescreen && (g_ws_menus || (g_race_valid && ME_UC(g_vblank_count) - g_race_vblank < 30));
-}
-
-/* in a race (race HUD layer seen in the last half second); main CPU, the values may be a frame old (ME cache) */
-int ge_in_race(void)
-{
-    if (!g_me_active) return g_race_valid && g_vblank_count - g_race_vblank < 30;
-    return ME_UC(g_race_valid) && ME_UC(g_vblank_count) - ME_UC(g_race_vblank) < 30;
-}
-
-/* anchor of an element (group logic below), or HUD_NO_SQUEEZE for elements wider than half the drawing area */
-#define HUD_NO_SQUEEZE (-100000)
-/* kind: 1 = textured sprite (text glyphs, icons), 0 = lines and polygons (minimap, bars): groups only form within one
- * kind, so the "Replay" line keeps its left-edge anchor and the minimap above it its own */
-static int hud_anchor(const int *box, int kind)
-{
-    int x0 = g_rs.clip_x0, w = g_rs.clip_x1 - g_rs.clip_x0 + 1;
-    int lo = box[0], hi = box[2], anchor;
-    if (hi - lo > w / 2) return HUD_NO_SQUEEZE;
-    int g = -1;
-    int cx = (lo + hi) >> 1, cy = (box[1] + box[3]) >> 1;
-    for (int i = g_nhg - 1; i >= 0; i--) {
-        /* same kind: touching or overlapping (glyph gaps up to 12 pixels); other kind: one inside the other (the
-         * tachometer needle - a line - inside the textured dial; pointing right it ended in the right 10% and moved
-         * to the screen edge on its own) */
-        int gx = (g_hg[i].lo + g_hg[i].hi) >> 1, gy = (g_hg[i].y0 + g_hg[i].y1) >> 1;
-        if (g_hg[i].kind == kind ? box[1] <= g_hg[i].y1 + 2 && box[3] >= g_hg[i].y0 - 2 && lo <= g_hg[i].hi + 12 &&
-                                       hi >= g_hg[i].lo - 12
-                                 : (cx >= g_hg[i].lo && cx <= g_hg[i].hi && cy >= g_hg[i].y0 && cy <= g_hg[i].y1) ||
-                                       (gx >= lo && gx <= hi && gy >= box[1] && gy <= box[3])) {
-            g = i;
-            break;
-        }
-    }
-    if (g >= 0) {
-        anchor = g_hg[g].anchor;
-        if (lo < g_hg[g].lo) g_hg[g].lo = (int16_t)lo;
-        if (hi > g_hg[g].hi) g_hg[g].hi = (int16_t)hi;
-        if (box[1] < g_hg[g].y0) g_hg[g].y0 = (int16_t)box[1];
-        if (box[3] > g_hg[g].y1) g_hg[g].y1 = (int16_t)box[3];
-    } else {
-        /* edge anchors only for elements entirely in the outer 30% (lap times, records, tachometer); everything else
-         * is squeezed towards the centre, so centred texts and menus keep their layout (by the element's centre with
-         * 40/60% limits, "BRONZE PRIZE!" fell apart and the pause menu moved right) */
-        anchor = (hi - x0) * 10 <= w * 3 ? x0 : (lo - x0) * 10 >= w * 7 ? x0 + w : x0 + w / 2;
-        /* lines that start at the left edge / end at the right edge belong to it even when they run past 30%
-         * ("Replay" and the car name in the bottom left were squeezed towards the centre, under the minimap) */
-        if (anchor == x0 + w / 2) {
-            if ((lo - x0) * 10 < w) anchor = x0;
-            else if ((hi - x0) * 10 > w * 9) anchor = x0 + w;
-        }
-        if (g_nhg < HUD_GROUPS) {
-            g = g_nhg++;
-            g_hg[g].lo = (int16_t)lo; g_hg[g].hi = (int16_t)hi; g_hg[g].y0 = (int16_t)box[1]; g_hg[g].y1 = (int16_t)box[3];
-            g_hg[g].anchor = (int16_t)anchor;
-            g_hg[g].kind = (int16_t)kind;
-        }
-    }
-    return anchor;
-}
-
-static void hud_squeeze(GeVtx *v, int n, int *box, int kind)
-{
-    int lo = box[0], hi = box[2], anchor = hud_anchor(box, kind);
-    if (anchor == HUD_NO_SQUEEZE) return;
-    /* x' = anchor + 3/4 (x - anchor), rounded to the nearest pixel */
-    for (int i = 0; i < n; i++) v[i].x = (int16_t)(anchor + (((v[i].x - anchor) * 3 + 2) >> 2));
-    box[0] = anchor + (((lo - anchor) * 3 + 2) >> 2);
-    box[2] = anchor + (((hi - anchor) * 3 + 2) >> 2);
-}
+/* 16:9 presentation (settings.txt widescreen=1): the whole picture stretched to 480 pixels. The game itself has no
+ * widescreen patch yet, so it is off by default. */
+int ge_wide_now(void) { return g_widescreen; }
 int ge_is3d_xy(uint32_t xy) { return is_3d_xy(xy); }
-
-/* ---- 16:9 race HUD at PSP resolution ----------------------------------------------------------------------------
- * Squeezed into the 320-pixel PS1 frame, every fourth texel column of the HUD was lost (thin strokes of "l", "c" and
- * "y" vanished; filtering only blurred them). With hud_defer (default, 1x presentation) the race HUD layer is not
- * drawn into PS1 VRAM: its primitives are recorded with float coordinates (squeezed towards their anchor without
- * rounding) and drawn after the presentation blit straight into the 480x272 display buffer, where a texel becomes
- * 1.125 x 1.133 pixels - nearest sampling, nothing lost. Two recordings, one per PS1 frame buffer (keyed by the
- * drawing area); the presentation draws the one inside the displayed rectangle. */
-int g_hud_defer = 1;
-uint32_t g_hud_draws, g_hud_prims, g_hud_us;   /* statistics (gpu.c log) */
-typedef struct {
-    uint8_t prim, n, tex, depth, raw, semi, mode, pad;
-    uint16_t page, clut;
-    int16_t clip[4];
-    float x[4];
-    GeVtx v[4];
-} HudPrim;
-#define HUD_MAX 1024
-static HudPrim (*g_hudp)[HUD_MAX];   /* [2][HUD_MAX], allocated in ge_init (keeps the BSS layout of the hot data) */
-static int g_hud_n[2], g_hud_kx[2] = {-1, -1}, g_hud_ky[2] = {-1, -1}, g_hud_last;
-
-static int hud_defer_on(void) { return g_hud_defer && g_hud_mode && g_async && !g_hires && g_hudp; }
-
-/* returns 1 when the primitive was recorded (or is invisible) */
-static int hud_record(int prim, int n, const GeVtx *v, const int *box0, int tex, int depth, int page, uint32_t clut,
-                      int raw, int semi, int mode)
-{
-    if (!hud_defer_on()) return 0;
-    if (tex && (depth >= 2 || g_rs.tw_mask_x || g_rs.tw_mask_y)) return 0;   /* software path: draw it normally */
-    int box[4] = {box0[0], box0[1], box0[2], box0[3]};
-    if (box[2] - box[0] >= 1024 || box[3] - box[1] >= 512) return 1;
-    if (g_hud_rec < 0) {                              /* first HUD primitive of this frame: pick the recording */
-        int kx = g_rs.clip_x0, ky = g_rs.clip_y0, k;
-        if (kx == g_hud_kx[0] && ky == g_hud_ky[0]) k = 0;
-        else if (kx == g_hud_kx[1] && ky == g_hud_ky[1]) k = 1;
-        else k = g_hud_last ^ 1;
-        g_hud_rec = k;
-        g_hud_last = k;
-        g_hud_kx[k] = kx; g_hud_ky[k] = ky;
-        g_hud_n[k] = 0;
-        g_disp_dirty = 1;                             /* the picture changes although VRAM does not */
-    }
-    int k = g_hud_rec;
-    if (g_hud_n[k] >= HUD_MAX) return 1;
-    int cb[4] = {box[0], box[1], box[2], box[3]};
-    if (cb[0] < g_rs.clip_x0) cb[0] = g_rs.clip_x0;
-    if (cb[1] < g_rs.clip_y0) cb[1] = g_rs.clip_y0;
-    if (cb[2] > g_rs.clip_x1) cb[2] = g_rs.clip_x1;
-    if (cb[3] > g_rs.clip_y1) cb[3] = g_rs.clip_y1;
-    if (cb[0] > cb[2] || cb[1] > cb[3]) return 1;
-    int anchor = hud_anchor(box, prim == GU_SPRITES && tex);
-    HudPrim *h = &g_hudp[k][g_hud_n[k]++];
-    h->prim = (uint8_t)prim; h->n = (uint8_t)n; h->tex = (uint8_t)tex; h->depth = (uint8_t)depth; h->raw = (uint8_t)raw;
-    h->semi = (uint8_t)semi; h->mode = (uint8_t)mode;
-    h->page = (uint16_t)page; h->clut = (uint16_t)clut;
-    h->clip[0] = (int16_t)g_rs.clip_x0; h->clip[1] = (int16_t)g_rs.clip_y0;
-    h->clip[2] = (int16_t)g_rs.clip_x1; h->clip[3] = (int16_t)g_rs.clip_y1;
-    for (int i = 0; i < n; i++) {
-        h->v[i] = v[i];
-        h->x[i] = anchor == HUD_NO_SQUEEZE ? (float)v[i].x : (float)anchor + (float)(v[i].x - anchor) * 0.75f;
-    }
-    return 1;
-}
 
 static void setup_texture(int depth, int page, uint32_t clut);
 static void set_tfx(int raw);
@@ -1019,48 +851,6 @@ static void arena_full(void);
 static void ge_begin(void);
 static void set_mask(void);
 
-/* presentation (present_scaled): draw the recording that belongs to the displayed rectangle into display buffer tgt;
- * PS1 pixel (x, y) -> (ox + (x - dx) * kx, oy + (y - dy) * ky) */
-static void hud_draw(int tgt, int dx, int dy, int w, int h, int ox, int oy, int ow, int oh)
-{
-    int k = -1;
-    for (int i = 0; i < 2; i++)
-        if (g_hud_n[i] && g_hud_kx[i] >= dx && g_hud_kx[i] < dx + w && g_hud_ky[i] >= dy && g_hud_ky[i] < dy + h) k = i;
-    if (k < 0) return;
-    uint64_t t0_ = now_us();
-    g_hud_draws++; g_hud_prims += (uint32_t)g_hud_n[k];
-    float kx = (float)ow / (float)w, ky = (float)oh / (float)h;
-    uint16_t save_mc = g_rs.mask_check, save_ms = g_rs.mask_set;   /* the game's drawing state stays untouched */
-    g_rs.mask_check = 0; g_rs.mask_set = 0;
-    set_mask();
-    set_filter(0);
-    for (int j = 0; j < g_hud_n[k]; j++) {
-        const HudPrim *p = &g_hudp[k][j];
-        if (g_vtop > H.vlimit - 1024) arena_full();
-        ge_begin();
-        if (p->tex) { setup_texture(p->depth, p->page, p->clut); set_tfx(p->raw); }   /* may sync and restart */
-        set_tex(p->tex);
-        bind(tgt);
-        set_filter(0);
-        int sx0 = ox + (int)((float)(p->clip[0] - dx) * kx), sy0 = oy + (int)((float)(p->clip[1] - dy) * ky);
-        int sx1 = ox + (int)((float)(p->clip[2] + 1 - dx) * kx + 0.999f) - 1;
-        int sy1 = oy + (int)((float)(p->clip[3] + 1 - dy) * ky + 0.999f) - 1;
-        if (sx0 < 0) sx0 = 0;
-        if (sy0 < 0) sy0 = 0;
-        if (sx1 > 479) sx1 = 479;
-        if (sy1 > 271) sy1 = 271;
-        if (sx0 > sx1 || sy0 > sy1) continue;
-        set_scissor(sx0, sy0, sx1, sy1);
-        FVtx *fv = valloc_v(p->n * (int)sizeof(FVtx));
-        for (int i = 0; i < p->n; i++)
-            fv[i] = (FVtx){(float)p->v[i].u, (float)p->v[i].v, p->v[i].c, (float)ox + (p->x[i] - (float)dx) * kx,
-                           (float)oy + (float)(p->v[i].y - dy) * ky, 0};
-        passes(p->prim, FFMT, p->n, fv, p->tex, p->semi, p->mode);
-    }
-    g_rs.mask_check = save_mc; g_rs.mask_set = save_ms;
-    S.stencil = -1;                                   /* set_mask from the game's state again at the next primitive */
-    g_hud_us += (uint32_t)(now_us() - t0_);
-}
 static inline float map_y(const Frame *f, float y) { return f->oy + y * f->ky; }
 
 /* Display swaps take effect at the next vblank (SETBUF_NEXTFRAME): until then the previously shown buffer is still
@@ -1208,21 +998,14 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
     if (vis1 && (fk < 0 || g_frames_read || g_frames_forced)) {
         bind(-1);
         if (g_bench_stage == 11) { check_list(); return; }
-        set_filter(g_hud_mode && tex);      /* squeezed 16:9 HUD: filtered instead of dropping texel columns */
+        set_filter(0);
         set_scissor(g_rs.clip_x0, g_rs.clip_y0, g_rs.clip_x1, g_rs.clip_y1);
         if (g_bench_stage == 12) { check_list(); return; }
-        if (g_hud_mode && tex) {
-            FVtx *fv = valloc_v(n * (int)sizeof(FVtx));
-            for (int i = 0; i < n; i++)
-                fv[i] = (FVtx){(float)v[i].u, v[i].v + 0.5f, v[i].c, (float)v[i].x, (float)v[i].y, 0};
-            passes(prim, FFMT, n, fv, tex, semi, mode);
-        } else {
-            GeVtx *gv = valloc_v(n * (int)sizeof(GeVtx));
-            if (g_bench_stage == 13) { check_list(); return; }
-            memcpy(gv, v, n * sizeof(GeVtx));
-            if (g_bench_stage == 5) { check_list(); return; }
-            passes(prim, VFMT, n, gv, tex, semi, mode);
-        }
+        GeVtx *gv = valloc_v(n * (int)sizeof(GeVtx));
+        if (g_bench_stage == 13) { check_list(); return; }
+        memcpy(gv, v, n * sizeof(GeVtx));
+        if (g_bench_stage == 5) { check_list(); return; }
+        passes(prim, VFMT, n, gv, tex, semi, mode);
         if (g_bench_stage == 6) { g_ge_prims++; check_list(); return; }
     }
     if (fk >= 0) {
@@ -1388,10 +1171,6 @@ void ge_polygon(const uint32_t *w)
     }
     if (tex) g_rs.texpage = (g_rs.texpage & ~0x9FFu) | (page & 0x9FF);
     int depth = (int)(page >> 7) & 3, mode = (g_rs.texpage >> 5) & 3;
-    if (g_hud_mode) {
-        if (hud_record(GU_TRIANGLE_STRIP, n, v, box, tex, depth, (int)page, clut, raw, semi, mode)) { g_phase = ph_; return; }
-        hud_squeeze(v, n, box, 0);
-    }
     if (g_bench_stage != 2)
         submit(GU_TRIANGLE_STRIP, n, v, box, tex, depth, (int)page, clut, raw, semi, mode, raster_polygon, w, n3d >= 2, xyj);
     g_phase = ph_;
@@ -1426,11 +1205,6 @@ void ge_rect(const uint32_t *w)
         {(uint16_t)u0, (uint16_t)v0, 0xFF000000u | col, (int16_t)x0, (int16_t)y0, 0, 0},
         {(uint16_t)(u0 + ww), (uint16_t)(v0 + hh), 0xFF000000u | col, (int16_t)(x0 + ww), (int16_t)(y0 + hh), 0, 0},
     };
-    if (g_hud_mode) {
-        if (hud_record(GU_SPRITES, 2, v, box, tex, depth, (int)(g_rs.texpage & 0x1F) | (depth << 7), clut, raw, semi,
-                       mode)) { g_phase = ph_; return; }
-        hud_squeeze(v, 2, box, tex);
-    }
     if (g_bench_stage == 2) return;
     submit(GU_SPRITES, 2, v, box, tex, depth, (int)(g_rs.texpage & 0x1F) | (depth << 7), clut, raw, semi, mode,
            raster_rect, w, 0, 0);
@@ -1449,10 +1223,6 @@ void ge_line(int x0, int y0, uint32_t c0, int x1, int y1, uint32_t c1, int semi)
         {0, 0, 0xFF000000u | c1, (int16_t)x1, (int16_t)y1, 0, 0},
     };
     int n3d = is_3d_xy(((uint32_t)y0r << 16) | (x0r & 0xFFFF)) + is_3d_xy(((uint32_t)y1r << 16) | (x1r & 0xFFFF));
-    if (g_hud_mode) {
-        if (hud_record(GU_LINES, 2, v, box, 0, 0, 0, 0, 0, semi, (g_rs.texpage >> 5) & 3)) return;
-        hud_squeeze(v, 2, box, 0);
-    }
     if (g_bench_stage == 2) return;
     submit(GU_LINES, 2, v, box, 0, 0, 0, 0, 0, semi, (g_rs.texpage >> 5) & 3, 0, 0, n3d >= 2, 0);
 }
@@ -1601,7 +1371,7 @@ extern uint64_t g_vblank_sync_us;   /* core.c */
 /* settings.txt sharp=0: 4:3 screens scaled to the full height (363x272) like before. Default: 240 lines on screen
  * (16-pixel bands above and below), 4:3 wide (320 pixels: 1:1 in the 320 modes, the 368 mode narrowed horizontally).
  * 240-line screens are shown 1:1 vertically - the 240 -> 272 scaling (x1.133) smeared every text line over an uneven
- * number of screen lines. 480-line screens (GT2's interlaced menus) are halved exactly: bilinear sampling of a
+ * number of screen lines. 480-line screens (interlaced screens) are halved exactly: bilinear sampling of a
  * half-height sprite lands between two source lines and averages each pair 50/50 (was 480 -> 272, x0.567). */
 int g_sharp = 1;
 
@@ -1646,7 +1416,7 @@ static int present_scaled(int tgt, int dx, int dy, int w, int h, int blank)
     } else if (!blank && g_disp24 && g_conv24) {
         g_conv_dirty = 0;
         g_conv_rect[0] = dx; g_conv_rect[1] = dy; g_conv_rect[2] = w; g_conv_rect[3] = h;
-        /* 24-bit display mode (GP1(08) bit 4, the Arcade disc's movies: MDEC output uploaded as RGB888, 3 bytes per
+        /* 24-bit display mode (GP1(08) bit 4, the movies: MDEC output uploaded as RGB888, 3 bytes per
          * pixel): converted into a 15-bit texture in RAM, read from the VRAM of the side that presents (eDRAM on
          * the main CPU, the shadow on the Media Engine). Uncached writes: the GE reads RAM, the ME has no cache ops. */
         uint16_t *d = (uint16_t *)((uintptr_t)g_conv24 | 0x40000000u);
@@ -1694,7 +1464,6 @@ static int present_scaled(int tgt, int dx, int dy, int w, int h, int blank)
         }
         sceGuTexFilter(GU_NEAREST, GU_NEAREST); S.filter = 0;
         sceGuTexWrap(GU_REPEAT, GU_REPEAT);
-        if (g_hud_defer && ge_wide_now()) hud_draw(tgt, dx, dy, w, h, ox, oy, ow, oh);
     }
     if (g_async && !on_screen) { ge_kick(tgt); return 1; }
     g_sync_why = 14;
@@ -1916,7 +1685,7 @@ static void selftest_3d(void)
 
 void ge_init(void)
 {
-    g_conv24 = memalign(64, 512 * 512 * 2);   /* 24-bit display mode: GT2 Arcade and NFS3 movies */
+    g_conv24 = memalign(64, 512 * 512 * 2);   /* 24-bit display mode: NFS3 movies */
     if (g_varena_edram) g_varena_size = 0x200000u - VARENA_EDRAM_OFF;
     memset((void *)0x00010000u, 0, 0x1000);         /* scratchpad: S, g_rs (raster_state_init), GeHot, memo */
     raster_state_init();
@@ -1939,8 +1708,6 @@ void ge_init(void)
     extern int g_me_gpu;
     if (g_me_gpu) { g_varena_edram = 0; g_varena_uncached = 1; g_varena_size = VARENA; }   /* the ME cannot reach eDRAM */
     g_async = g_async_present && (g_varena_edram || g_me_gpu) && !g_hires;
-    g_hudp = memalign(64, 2 * sizeof *g_hudp);
-    if (!g_hudp) g_hud_defer = 0;
     if (g_async) {                 /* display buffer 2 is unused at 1x: vertex ring from there to the end of eDRAM */
         if (g_varena_edram) { g_varena_eoff = FB_OFF(2); g_varena_size = 0x200000u - FB_OFF(2); }
         memset((void *)(0x40000000u | (EDRAM + FB_OFF(0))), 0, 0x44000);

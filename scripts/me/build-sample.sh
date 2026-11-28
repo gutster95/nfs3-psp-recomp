@@ -4,8 +4,8 @@
 set -e
 [ -f /etc/profile.d/pspdev.sh ] && . /etc/profile.d/pspdev.sh   # WSL setup; the pspdev Docker image sets PSPDEV/PATH itself
 PROJ="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="${GT2_WORK:-/root}"
-case "$WORK" in *" "*) echo "GT2_WORK must not contain spaces: $WORK"; exit 1;; esac
+WORK="${NFS3_WORK:-/root}"
+case "$WORK" in *" "*) echo "NFS3_WORK must not contain spaces: $WORK"; exit 1;; esac
 [ -n "${PSPDEV:-}" ] && export PATH="$PSPDEV/bin:$PATH"
 SAMPLE=${1:-poc}
 rm -rf $WORK/me-src $WORK/meinc $WORK/mepoc

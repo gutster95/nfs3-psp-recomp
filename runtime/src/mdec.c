@@ -1,4 +1,4 @@
-/* MDEC: the PS1 macroblock decoder (run-length coded DCT -> RGB), used by GT2 for compressed still images.
+/* MDEC: the PS1 macroblock decoder (run-length coded DCT -> RGB), used by the movies (STR streams) and still images.
  * Implemented as a plain software decoder behind the register/DMA interface the game's libpress uses:
  *   cmd 1 = decode macroblocks, cmd 2 = set quantization tables, cmd 3 = set IDCT scale table.
  * Input (DMA0 / writes to 1F801820) is buffered until the command has all its parameter words; output (DMA1 /
