@@ -128,7 +128,8 @@ void gpu_present(void)
         extern uint32_t g_vblank_count;
         static uint32_t taken;
         uint32_t s0 = (uint32_t)g_shot_at[0], d = g_shot_at[1] > 0 ? (uint32_t)g_shot_at[1] : 600;
-        if (s0 && taken < 16 && g_vblank_count >= s0 + taken * d) {
+        extern int g_shot_max;
+        if (s0 && taken < (uint32_t)(g_shot_max > 0 ? g_shot_max : 16) && g_vblank_count >= s0 + taken * d) {
             void *top; int bw, fmt;
             sceDisplayGetFrameBuf(&top, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE);
             if (top && bw > 0) {

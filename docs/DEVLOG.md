@@ -258,3 +258,8 @@
   list, and in 16:9 every primitive outside it is 3D. The per-vertex GTE marks (hash) are only used by the pgxp
   pass now. 16:9 race 32 -> ~46 fps (4:3 ~47.5, non-PGO); the billboard and the dotted skid lines are right now.
 - Settings menu (L+R+SELECT): "Picture 4:3 / 16:9" switches live (frames set up again).
+- User test (16:9, own driving): polygons flashing in at the 16:9 edges (the game still culls by its 4:3 view)
+  and thin black lines on the road. Zoomed: a 1-pixel horizontal dashed gap between two rows of road polygons -
+  T-junction seams that close at 320x240 open at the PSP resolution. Opaque 3D polygons in the hi-res pass now
+  grow ~0.4 PSP pixels away from their centre (settings crack_fix=0 turns it off).
+- settings shot_max=<n> (default 16) for long screenshot series.

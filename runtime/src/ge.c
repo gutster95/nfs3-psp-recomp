@@ -1174,6 +1174,7 @@ static void passes(int prim, int fmt, int n, const void *gv, int tex, int semi, 
     }
 }
 
+int g_crack_fix = 1;   /* settings.txt crack_fix=0: hi-res polygons exactly as mapped */
 /* vis1: visible in the PS1 drawing area; fk: hi-res frame or -1 */
 static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, int vis1, int fk, int is3d_any,
                  const int *xyj)
@@ -1270,6 +1271,18 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
             hv[i].x = is3d ? map_x3(f, v[i].x) : hk != 0 ? hb + ((float)v[i].x - ha) * hk : map_x(f, v[i].x);
             hv[i].y = map_y(f, v[i].y);
             hv[i].z = 0;
+        }
+        /* Opaque 3D polygons grow by ~0.4 PSP pixels away from their centre: NFS3's road is subdivided with
+         * vertices on neighbouring edges (T-junctions); closed at 320x240, the seams showed as thin black lines at
+         * the PSP resolution. Semi-transparent ones stay exact (the overlap would blend twice). */
+        if (g_crack_fix && is3d_any && !semi && prim == GU_TRIANGLE_STRIP) {
+            float cx = 0, cy = 0;
+            for (int i = 0; i < n; i++) { cx += hv[i].x; cy += hv[i].y; }
+            cx /= (float)n; cy /= (float)n;
+            for (int i = 0; i < n; i++) {
+                hv[i].x += hv[i].x > cx ? 0.4f : hv[i].x < cx ? -0.4f : 0.0f;
+                hv[i].y += hv[i].y > cy ? 0.4f : hv[i].y < cy ? -0.4f : 0.0f;
+            }
         }
         set_filter(0);
         if (g_bench_stage == 17) { check_list(); return; }
