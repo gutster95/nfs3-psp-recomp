@@ -746,15 +746,19 @@ static void setup_texture(int depth, int page, uint32_t clut)
     PHASE_SCOPE(PH_GE_TEX);
     /* Same texture and CLUT as the previous primitive, nothing written into their pages and no GE sync since then
      * (a sync recycles the CLUT arena): the GE state is already right. Most consecutive primitives share them. */
-    typedef struct { int depth, page; uint32_t clut, sync, v[4]; const void *cl; uintptr_t tex; Slot *slot; } Memo;
+    typedef struct { int depth, page; uint32_t clut, sync, v[4]; const void *cl; uintptr_t tex; Slot *slot; int psm; uint32_t tw; } Memo;
     Memo *const mp = (Memo *)0x00010B00u;   /* scratchpad, after GeHot; depth = -1 from ge_init */
 #define M (*mp)
     int clx = (int)(clut & 0x3F) * 16, cly = (int)(clut >> 6) & 0x1FF, cn = depth ? 256 : 16;
     int tp0 = ((page >> 4) & 1) * 16 + (page & 15), tp1 = (tp0 & 16) | ((tp0 + 1) & 15);
     int cp0 = clut_blk(clx, cly), cp1 = clut_blk(clx + cn - 1, cly);
+    /* the texture window is part of the key (windowed textures set another GE texture; hi-res and texture windows
+     * skipped the memo before - every road primitive set its texture up from scratch, ~10% of the race) */
+    uint32_t tw = (uint32_t)g_rs.tw_mask_x | (uint32_t)g_rs.tw_mask_y << 5 | (uint32_t)g_rs.tw_off_x << 10 |
+                  (uint32_t)g_rs.tw_off_y << 15;
     if (M.depth == depth && M.page == page && M.clut == clut && M.sync == g_ge_syncs && M.v[0] == page_ver(tp0) &&
         M.v[1] == page_ver(tp1) && M.v[2] == blk_ver(cp0) && M.v[3] == blk_ver(cp1) && S.clut == M.cl &&
-        S.tex_ptr == M.tex && S.tex_psm == depth && !g_hires && !(g_rs.tw_mask_x | g_rs.tw_mask_y)) {
+        S.tex_ptr == M.tex && S.tex_psm == M.psm && M.tw == tw) {
         M.slot->use = ++g_use_clock;                     /* keep the LRU order of the texture page cache */
         g_memo_hits++;
         return;
@@ -763,7 +767,7 @@ static void setup_texture(int depth, int page, uint32_t clut)
     setup_texture_full(depth, page, clut);
     M.depth = depth; M.page = page; M.clut = clut; M.sync = g_ge_syncs;
     M.v[0] = page_ver(tp0); M.v[1] = page_ver(tp1); M.v[2] = blk_ver(cp0); M.v[3] = blk_ver(cp1);
-    M.cl = S.clut; M.tex = S.tex_ptr; M.slot = g_last_slot;
+    M.cl = S.clut; M.tex = S.tex_ptr; M.slot = g_last_slot; M.psm = S.tex_psm; M.tw = tw;
 #undef M
 }
 
