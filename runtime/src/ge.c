@@ -820,11 +820,12 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
  * Mapping: the 4:3 picture in the centre 363x272, or the full 480 pixels for a 16:9 (anamorphic) picture
  * (ge_wide_now). 3D primitives are recognised by vertices the GTE produced in the last frames (PGXP pass). */
 
-/* Hi-res is on by default (2026-11-28; the 2D through-mode mapping, checked in PPSSPP: intro, menus, race). The
- * perspective-correct 3D pass (pgxp) stays off: on the real PSP the GE's transform mode dropped or distorted parts
- * of the 3D scene in the GT2 port (fine in PPSSPP). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
+/* Hi-res is off by default: fine in PPSSPP (intro, menus, race), but on the real PSP NFS3's race flickers with
+ * half-drawn pictures (2026-11-28) - the game draws in several lists per picture and reads displayed frames back,
+ * and in hi-res those draws land in the PSP buffer on screen. The perspective-correct 3D pass (pgxp) stays off as
+ * well (GT2: the GE's transform mode dropped or distorted parts of the 3D scene on the PSP). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
  * window patch yet. */
-int g_hires = 1, g_widescreen = 0;   /* hi-res: PSP resolution (363x272 for 4:3), settings.txt hires=0 for 1x */
+int g_hires = 0, g_widescreen = 0;   /* hi-res: settings.txt hires=1 (flickers on the real PSP with NFS3, see below) */
 int g_disp24;                    /* the display area is in 24-bit mode (gpu.c, GP1(08) bit 4) */
 static uint16_t *g_conv24;       /* 512x512 15-bit texture for the 24-bit display mode (present_scaled) */
 static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converted into g_conv24, new data in it */
@@ -1489,12 +1490,12 @@ static int frame_for_display(int dx, int dy, int w, int h)
  * emulated vblank blocks the game for almost a whole frame (loading screens took 15-20 s on the PSP). */
 extern uint64_t g_vblank_sync_us;   /* core.c */
 
-/* settings.txt sharp=0: 4:3 screens scaled to the full height (363x272) like before. Default: 240 lines on screen
+/* Default (sharp=0, 2026-11-28 NFS3): 4:3 screens scaled to the full height (363x272). settings.txt sharp=1: 240 lines on screen
  * (16-pixel bands above and below), 4:3 wide (320 pixels: 1:1 in the 320 modes, the 368 mode narrowed horizontally).
  * 240-line screens are shown 1:1 vertically - the 240 -> 272 scaling (x1.133) smeared every text line over an uneven
  * number of screen lines. 480-line screens (interlaced screens) are halved exactly: bilinear sampling of a
  * half-height sprite lands between two source lines and averages each pair 50/50 (was 480 -> 272, x0.567). */
-int g_sharp = 1;
+int g_sharp = 0;
 
 /* returns 1 when the list was kicked asynchronously (the swap follows in apply_swap) */
 static int present_scaled(int tgt, int dx, int dy, int w, int h, int blank)

@@ -179,3 +179,14 @@
 - Known: primitives whose vertices the game moves after the GTE (a billboard corner, skid marks) count as 2D and
   are squeezed; "one GTE vertex is enough" fixed those but hit HUD elements by coordinate coincidence. Not on the
   PSP yet; widescreen stays off by default.
+
+## 2026-11-28 - PSP check: hi-res flickers, PSPLink stays up
+- With the game thread at priority 0x30 under PSPLink the connection stayed up for whole runs (pack over USB).
+- hi-res on the real PSP: the race flickers with half-drawn pictures (screenshots: HUD pieces missing, lower half
+  empty). NFS3 draws a picture in several lists and reads displayed frames back; in hi-res those draws land in the
+  PSP buffer on screen. hires is off again; the default presentation is now 1x scaled to the full height
+  (sharp=0, 363x272). hires=1 / widescreen=1 stay for experiments.
+- Hot function list A/B (gas script, PSPLink): NFS3 list 46.6 avg / 31 min, old list 47.0 / 26 - no measurable
+  effect. Both runs ~5 fps below the 52.5 run before the PSPLink priority change; PSPLink now takes CPU time for
+  the log whenever it wants (does not apply when started from the memory stick).
+- The NFS3PSP folder was gone from the memory stick (ms0:) again; PSPLink runs read the pack over USB.
