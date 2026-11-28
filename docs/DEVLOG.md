@@ -133,3 +133,15 @@
   interrupts per 2 s; race 31-55 fps (avg ~42).
 - The input recording made before this fix was taken at 84% game speed and no longer replays the same race.
 - No published PS1 frame rate figure found for NFS3; 30 fps is the target, timing now follows real time.
+
+## 2026-11-28 - GPU path back on the main CPU
+- Input replays are not deterministic for NFS3: the simulation steps by real-time timer ticks, so small frame
+  timing differences change the car's path within seconds. Replays (rec.txt) are used to get into the race the
+  same way; race performance is compared as average / minimum fps over ~40 two-second windows.
+- ME profile (NFS3_ME_PROF, profile.txt next to the EBOOT starts the sampler): the ME was 58% idle while the game
+  spun in DrawSync - NFS3 waits right after each DrawOTag, so CPU and ME never overlap and the hand-over only adds
+  latency (9 ms post -> done for ~4 ms of ME work). A/B over the same replay: ME 38.4 avg / 29 min fps, main CPU
+  45.3 / 32. me_gpu now defaults to 0.
+- Main CPU profile in the race (TRACE build): game code ~49%, GPU path ~40% (OT walk/lists 8, texture setup 8,
+  emit 6, decode 6, touch 4), IRQ/poll 9%, GTE 5%. Hottest game function 0x800AFB5C (645 instructions, polygon
+  renderer) with ~21% of the game code samples, then 0x800B16D4, 0x800AA6C0, 0x800AFAE0, 0x800DFF50.

@@ -24,7 +24,10 @@
 #include "prof.h"
 #include <stdio.h>
 
-int g_me_gpu = 1;          /* settings.txt me_gpu=0: GPU path on the main CPU */
+/* GPU path on the Media Engine: off by default for NFS3. The game waits (DrawSync) right after each DrawOTag, so
+ * the ME never runs in parallel with the game and only adds hand-over latency: PSP race 38.4 fps average / 29 min
+ * with the ME, 45.3 / 32 on the main CPU (2026-11-28). settings.txt me_gpu=1 switches it on. */
+int g_me_gpu = 0;
 int g_me_active;
 
 #define RING 4096
