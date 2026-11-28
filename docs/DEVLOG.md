@@ -210,3 +210,11 @@
 - PSPLink: psp-run.sh ends the game after each run (left running, the USB link died later and the next run had no
   PSPLink). usbhostfs_pc output goes to build/usbhostfs.log.
 - Race fps (gas script, correct game speed): 1x 40-59 (avg ~50); hi-res 28-54 (avg ~38).
+- Cheap 3D picture detection for triple buffering: GTE projections per picture (a counter in RTPS/RTPT) instead of
+  marking every GTE vertex in a hash (that is only needed for the 16:9 3D/2D mapping): race 38 -> 44 fps average in
+  4:3 hi-res. The same count decides "2D screen" in 16:9 (the per-primitive count took a race picture for a 2D
+  screen now and then: black corners in the sky).
+- PSPLink: psp-run.sh now sets autoexit=<seconds + 5> for the run; the game quits itself back to PSPLink (a PSPLink
+  reset of the running game froze the PSP).
+- PSP results (gas script, correct game speed): 1x ~50 avg; hi-res 4:3 (now default) 32-60, avg ~44; hi-res 16:9
+  27-43, avg ~32 (the per-vertex marks cost ~25%); one 16:9 screenshot of 16 still showed a black left band.
