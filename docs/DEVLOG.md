@@ -123,3 +123,13 @@
   thread sets a flag, the game thread raises IRQ 9 in rt_poll. PPSSPP: ~12 IRQs/s in races, the ring advances.
 - Input recording for repeatable runs: settings.txt record=1 writes rec.txt (pad state changes keyed by the
   game's pad read index), play=1 replays it instead of the PSP controls. PPSSPP: record vs replay timelines match.
+
+## 2026-11-28 - Game speed: no more dropped timer ticks
+- The game felt slow: the race clock advanced 16.95 s in 20.18 s of real time (84%). NFS3 advances its clock and
+  simulation by one tick per timer 2 interrupt (128 Hz, RCnt2 event callback). io_timers_tick raised at most one
+  interrupt per poll and dropped every period that fell due during a poll gap (the game waits for the Media
+  Engine) or while the previous interrupt was pending. Now due periods are counted and raised one by one after
+  the BIOS acknowledged the previous one (cap 64). Race clock 20.00 s in 20.18 +- 0.13 s; 247-264 timer 2
+  interrupts per 2 s; race 31-55 fps (avg ~42).
+- The input recording made before this fix was taken at 84% game speed and no longer replays the same race.
+- No published PS1 frame rate figure found for NFS3; 30 fps is the target, timing now follows real time.

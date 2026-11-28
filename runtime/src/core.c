@@ -324,6 +324,13 @@ void rt_poll(PsxCpu *c)
         extern void memprof_dump(void);
         memprof_dump();
         { extern void rec_flush(void); rec_flush(); }
+        {
+            extern uint32_t g_timer_ticks[3], g_timer_lost[3];
+            logf_("timers: %u %u %u interrupts in 2 s, %u %u %u ticks dropped (total)\n", (unsigned)g_timer_ticks[0],
+                  (unsigned)g_timer_ticks[1], (unsigned)g_timer_ticks[2], (unsigned)g_timer_lost[0],
+                  (unsigned)g_timer_lost[1], (unsigned)g_timer_lost[2]);
+            g_timer_ticks[0] = g_timer_ticks[1] = g_timer_ticks[2] = 0;
+        }
         g_cpu_mhz = measure_mhz();
         logf_("cpu: %d MHz measured (power service says %d)\n", g_cpu_mhz, scePowerGetCpuClockFrequencyInt());
         extern uint32_t g_ot_entries, g_ot_empty, g_walk_aborts;

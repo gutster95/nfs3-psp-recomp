@@ -272,6 +272,8 @@ static uint32_t timer_count(int t)
 /* Timer interrupts (NFS3: SetRCnt(RCntCNT2, target, RCntMdINTR) drives the game's tick counter through the BIOS
  * root counter event). A timer with "IRQ at target" (mode bit 4) and a target raises its I_STAT bit (4 + t) once per
  * period (target + 1 clocks), computed from the real clock at every poll; a mode or target change restarts it. */
+static uint32_t g_timer_due[3];       /* periods due but not raised yet */
+uint32_t g_timer_ticks[3], g_timer_lost[3];   /* statistics (core.c 2-s report) */
 void io_timers_tick(uint64_t t)
 {
     static uint32_t seen_mode[3], seen_target[3];
@@ -291,10 +293,21 @@ void io_timers_tick(uint64_t t)
                       (unsigned)period[n]);
             }
         }
+        /* Every period counts: NFS3's race clock and simulation advance by one tick per timer 2 interrupt. Ticks
+         * that fall due while the game does not poll (waiting for the Media Engine, long loops) or while the
+         * previous interrupt is still pending are kept and raised one by one as soon as the BIOS acknowledged the
+         * previous one. Dropping them ran the game at 84% speed (race clock 16.95 s in 20.18 s). After more than
+         * 64 missed periods (a stall of ~0.5 s at 128 Hz) the rest is dropped. */
         if (period[n] && t >= next[n]) {
+            uint64_t k = (t - next[n]) / period[n] + 1;
+            next[n] += k * period[n];
+            g_timer_due[n] += (uint32_t)k;
+            if (g_timer_due[n] > 64) { g_timer_lost[n] += g_timer_due[n] - 64; g_timer_due[n] = 64; }
+        }
+        if (g_timer_due[n] && !(g_i_stat & (1u << (4 + n)))) {
             raise_irq(4 + n);
-            next[n] += period[n];
-            if (t >= next[n]) next[n] = t + period[n];   /* fell behind (long poll gap): no burst */
+            g_timer_due[n]--;
+            g_timer_ticks[n]++;
         }
     }
 }
