@@ -114,3 +114,12 @@
   **Race 32-60 fps, average 47** (was 3 fps in the rock wall scenes).
 - 16:9 option (settings.txt widescreen=1): projected x squeezed to 3/4 in the GTE (RTPS/RTPT), presented at 480
   pixels. Not tested on the PSP yet.
+
+## 2026-11-28 - Music: SPU IRQ; input recording
+- Music repeated one note while sound effects worked. NFS3 streams .MUS music into a ring buffer in SPU RAM and
+  refills it from the SPU interrupt (I_MASK 0x24D has bit 9; SpuSetIRQ address moves through the ring in 0x400-byte
+  steps). The runtime had no SPU IRQ. Now: SPUCNT bit 15 + 6 and address 0x1DA4 * 8; fires when a voice decodes
+  the block holding the address or a transfer writes it, SPUSTAT bit 6 until the game clears SPUCNT bit 6; the mixer
+  thread sets a flag, the game thread raises IRQ 9 in rt_poll. PPSSPP: ~12 IRQs/s in races, the ring advances.
+- Input recording for repeatable runs: settings.txt record=1 writes rec.txt (pad state changes keyed by the
+  game's pad read index), play=1 replays it instead of the PSP controls. PPSSPP: record vs replay timelines match.

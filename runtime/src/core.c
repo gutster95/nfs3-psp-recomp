@@ -381,6 +381,7 @@ void rt_poll(PsxCpu *c)
     {
         extern void io_timers_tick(uint64_t t);
         io_timers_tick(t);
+        { extern void spu_irq_poll(void); spu_irq_poll(); }
     }
     if (!g_in_irq && g_irq_enabled && (c->cop0[12] & 0x401) == 0x401 && (g_i_stat & g_i_mask))
         call_irq_handlers(c);

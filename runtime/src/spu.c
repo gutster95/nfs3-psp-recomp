@@ -58,9 +58,28 @@ static DecEntry g_dcache[DCACHE];
 static volatile uint32_t g_sram_gen = 1;
 static uint32_t g_n_dec, g_n_hit, g_n_vs, g_n_slow;   /* debug counters (mixer log line) */
 
+/* SPU interrupt (IRQ9): SPUCNT bit 15 (on) + bit 6 (IRQ enable), address 0x1DA4 * 8. Fires once when a voice reads
+ * the 16-byte ADPCM block holding the address or a transfer writes it; SPUSTAT bit 6 reports it until the game
+ * clears SPUCNT bit 6. NFS3 streams its music (.MUS) into a ring buffer in SPU RAM and refills a half when the
+ * voice reaches the IRQ address - without the IRQ one block repeated forever. The mixer thread only sets a flag;
+ * the game thread raises the interrupt (spu_irq_poll from rt_poll). */
+static volatile int g_spu_irq_flag, g_spu_irq_pending;
+static uint32_t g_spu_irqs;
+static inline void spu_irq_check(uint32_t a, uint32_t len)
+{
+    if (g_spu_irq_flag || (REG(0x1DAA) & 0x8040) != 0x8040) return;
+    uint32_t t = ((uint32_t)REG(0x1DA4) * 8) & (RAM_SIZE - 1);
+    if (t - a < len) { g_spu_irq_flag = 1; g_spu_irq_pending = 1; g_spu_irqs++; }
+}
+void spu_irq_poll(void)
+{
+    if (g_spu_irq_pending) { g_spu_irq_pending = 0; raise_irq(9); }
+}
+
 static void decode_block(Voice *v)
 {
     uint32_t a = v->addr & (RAM_SIZE - 1) & ~15u;
+    spu_irq_check(a, 16);
     uint8_t h = g_sram[a], flags = g_sram[a + 1];
     if (flags & 4) { v->repeat = a; }
     g_n_dec++;
@@ -512,6 +531,9 @@ static int spu_thread(SceSize args, void *argp)
                 if (next) logf_("spu: voice loop %u.%u%%, %u voice samples/s (%u slow), %u blocks/s (%u cached)\n",
                                 (unsigned)(g_t_voices / 50000), (unsigned)(g_t_voices / 5000 % 10), (unsigned)g_n_vs / 5,
                                 (unsigned)g_n_slow / 5, (unsigned)g_n_dec / 5, (unsigned)g_n_hit / 5);
+                if (next) logf_("spu: %u IRQs in 5 s (SPUCNT %04x, IRQ address %05x)\n", (unsigned)g_spu_irqs,
+                                REG(0x1DAA), (unsigned)REG(0x1DA4) * 8);
+                g_spu_irqs = 0;
                 g_n_vs = g_n_slow = g_n_dec = g_n_hit = 0;
                 acc = 0; voices = 0; blocks = 0; g_t_voices = 0; g_t_reverb = 0;
                 next = t1 + 5000000;
@@ -583,7 +605,7 @@ uint32_t spu_read16(uint32_t off)
     switch (off) {
     case 0x1D9C: return g_endx & 0xFFFF;
     case 0x1D9E: return g_endx >> 16;
-    case 0x1DAE: return REG(0x1DAA) & 0x3F;                      /* SPUSTAT: mode bits, never busy */
+    case 0x1DAE: return (REG(0x1DAA) & 0x3F) | (g_spu_irq_flag ? 0x40 : 0);   /* SPUSTAT: mode, IRQ9 flag, never busy */
     case 0x1DB8: return REG(0x1D80);
     case 0x1DBA: return REG(0x1D82);
     }
@@ -600,8 +622,10 @@ void spu_write16(uint32_t off, uint32_t v)
     case 0x1D8C: g_koff |= v; break;
     case 0x1D8E: g_koff |= (v & 0xFF) << 16; break;
     case 0x1DA6: g_xfer = v * 8; break;
+    case 0x1DAA: if (!(v & 0x40)) g_spu_irq_flag = 0; break;    /* IRQ9 acknowledge */
     case 0x1DA8:                                                 /* data FIFO */
         g_sram_gen++;
+        spu_irq_check(g_xfer & (RAM_SIZE - 1), 2);
         g_sram[g_xfer & (RAM_SIZE - 1)] = (uint8_t)v;
         g_sram[(g_xfer + 1) & (RAM_SIZE - 1)] = (uint8_t)(v >> 8);
         g_xfer += 2;
@@ -613,6 +637,7 @@ void spu_write16(uint32_t off, uint32_t v)
 void spu_dma(uint32_t madr, uint32_t words, int to_spu)
 {
     if (to_spu) g_sram_gen++;
+    spu_irq_check(g_xfer & (RAM_SIZE - 1), words * 4);
     for (uint32_t i = 0; i < words * 4; i++) {
         uint32_t a = (madr + i) & (PSX_RAM_SIZE - 1);
         if (to_spu) g_sram[(g_xfer + i) & (RAM_SIZE - 1)] = g_ram[a];
