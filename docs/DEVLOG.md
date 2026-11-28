@@ -166,3 +166,16 @@
   front end and race: correct, except stale pictures in the side bands - they were only cleared in widescreen
   mode; now always when the picture does not cover all 480 columns. hires is the default now. On the real PSP not
   verified yet (GT2 had problems only with the perspective-correct pgxp pass, which stays off).
+
+## 2026-11-28 - 16:9 with the PSP resolution
+- widescreen=1 + hires (PPSSPP): the GTE squeezes projected x to 3/4 and the hi-res pass maps 3D primitives over
+  all 480 columns, so the game draws a true 16:9 view (no stretched 3D). NFS3 picks track sections by distance,
+  not by the 4:3 view cone: no missing geometry at the sides seen. The horizon renderer 0x800B97F8 caps H at 700
+  for the sky; the view setup 0x800C4D68 takes H from 0x80125BF4.
+- 2D primitives (hud_map): mapped into the centre 4:3 area (HUD looks as in 4:3, centred); larger ones (over 30% of
+  width or height: sky pieces, overlays) stay stretched; screens without 3D (menus, loading) are 4:3 as a whole;
+  movies (24-bit display) 4:3. The drawing area moves with the element (the minimap draws inside its own).
+  Anchoring HUD elements to the screen edges (GT2 style, with groups) tore NFS3's lap time from its icon.
+- Known: primitives whose vertices the game moves after the GTE (a billboard corner, skid marks) count as 2D and
+  are squeezed; "one GTE vertex is enough" fixed those but hit HUD elements by coordinate coincidence. Not on the
+  PSP yet; widescreen stays off by default.

@@ -910,7 +910,7 @@ static int is_3d_xy(uint32_t xy) { return xy_find(xy) >= 0; }
 
 /* 16:9 presentation (settings.txt widescreen=1): the whole picture stretched to 480 pixels. The game itself has no
  * widescreen patch yet, so it is off by default. */
-int ge_wide_now(void) { return g_widescreen; }
+int ge_wide_now(void) { return g_widescreen && !g_disp24; }   /* movies (24-bit display) stay 4:3 */
 int ge_is3d_xy(uint32_t xy) { return is_3d_xy(xy); }
 
 static void setup_texture(int depth, int page, uint32_t clut);
@@ -974,6 +974,22 @@ static int frame_of(int x, int y)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+/* 16:9 with hi-res: the 3D scene fills 480 columns (GTE x squeezed to 3/4, gte.c); 2D primitives (HUD, menus,
+ * loading screens) keep their 4:3 proportions: they are mapped into the centre 4:3 area, so the HUD looks exactly
+ * as in 4:3, centred. (Anchoring HUD elements to the nearer screen edge, as the GT2 port did, tore NFS3's lap time
+ * away from its clock icon and spread the speed digits.) Large 2D primitives - over 30% of the frame's width or
+ * height: the sky behind the horizon is built from 2D pieces, fades, full-screen overlays - stay stretched to the
+ * full width; on screens without 3D in their last picture (menus) everything is 4:3. Out: X = b + (x - a) * k
+ * (k = 0: plain map_x). */
+#define WIDE_2D_SCREEN(f) ((f)->n3d_last < 32)
+static void hud_map(const Frame *f, int lo, int hi, int ylo, int yhi, float *k, float *a, float *b)
+{
+    float fx = (float)f->x, fw = (float)f->w;
+    *k = f->kx3 * 0.75f; *a = fx + fw * 0.5f; *b = 240.0f;
+    if (WIDE_2D_SCREEN(f)) return;
+    if ((float)(hi - lo) > fw * 0.3f || (float)(yhi - ylo) > (float)f->h * 0.3f) *k = 0;
+}
+
 /* scissor in the hi-res buffer for the current drawing area */
 static void hires_scissor(const Frame *f, int is3d)
 {
@@ -1010,15 +1026,17 @@ static void prepare_frame(int k)
     f->band_clear = 0;
     f->n3d_last = f->n3d_cur;                  /* first draw of a new picture into this buffer */
     f->n3d_cur = 0;
-    if (map_x(f, (float)f->x) <= 0.5f && map_x(f, (float)(f->x + f->w)) >= 479.5f) return;   /* no bands */
+    float bl = map_x(f, (float)f->x), br = map_x(f, (float)(f->x + f->w));
+    if (g_widescreen && WIDE_2D_SCREEN(f)) { float hw = (float)f->w * f->kx3 * 0.375f; bl = 240.0f - hw; br = 240.0f + hw; }
+    if (bl <= 0.5f && br >= 479.5f) return;   /* no bands */
     bind(k);
     set_scissor(0, 0, 479, 271);
     set_tex(0); set_blend(-1); set_atest(0);
     S.stencil = -1;
     sceGuStencilFunc(GU_ALWAYS, 0, 0xFF);
     sceGuStencilOp(GU_KEEP, GU_KEEP, GU_REPLACE);
-    flat_sprite(0, 0, map_x(f, (float)f->x), 272, 0xFF000000u);
-    flat_sprite(map_x(f, (float)(f->x + f->w)), 0, 480, 272, 0xFF000000u);
+    flat_sprite(0, 0, bl, 272, 0xFF000000u);
+    flat_sprite(br, 0, 480, 272, 0xFF000000u);
 }
 
 /* ---- drawing ------------------------------------------------------------------------------------------------- */
@@ -1128,11 +1146,30 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
             }
         }
         HVtx *hv = valloc_v(n * (int)sizeof(HVtx));
+        /* 16:9: 2D primitives keep 4:3 proportions (hud_map) */
+        float hk = 0, ha = 0, hb = 0;
+        if (!is3d && g_widescreen) {
+            int lo = v[0].x, hi = v[0].x, ylo = v[0].y, yhi = v[0].y;
+            for (int i = 1; i < n; i++) {
+                if (v[i].x < lo) lo = v[i].x;
+                if (v[i].x > hi) hi = v[i].x;
+                if (v[i].y < ylo) ylo = v[i].y;
+                if (v[i].y > yhi) yhi = v[i].y;
+            }
+            hud_map(f, lo, hi, ylo, yhi, &hk, &ha, &hb);
+            if (hk != 0) {   /* the drawing area moves with the element (the minimap draws inside its own) */
+                int sx0 = clampi((int)(hb + ((float)g_rs.clip_x0 - ha) * hk + 0.5f), 0, 479);
+                int sx1 = clampi((int)(hb + ((float)g_rs.clip_x1 + 1 - ha) * hk + 0.5f) - 1, 0, 479);
+                int sy0 = clampi((int)(map_y(f, (float)g_rs.clip_y0) + 0.5f), 0, 271);
+                int sy1 = clampi((int)(map_y(f, (float)g_rs.clip_y1 + 1) + 0.5f) - 1, 0, 271);
+                set_scissor(sx0, sy0, sx1, sy1);
+            }
+        }
         for (int i = 0; i < n; i++) {
             hv[i].u = v[i].u;
             hv[i].v = v[i].v;
             hv[i].c = v[i].c;
-            hv[i].x = is3d ? map_x3(f, v[i].x) : map_x(f, v[i].x);
+            hv[i].x = is3d ? map_x3(f, v[i].x) : hk != 0 ? hb + ((float)v[i].x - ha) * hk : map_x(f, v[i].x);
             hv[i].y = map_y(f, v[i].y);
             hv[i].z = 0;
         }
