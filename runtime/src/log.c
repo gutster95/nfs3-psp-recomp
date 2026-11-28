@@ -9,6 +9,7 @@
 #include "me.h"
 
 char g_basedir[256];
+char g_outdir[256];   /* log and screenshots (logdir.txt), default g_basedir */
 /* The log is written by a low-priority thread: formatting goes into a ring buffer, the writer appends it to the file
  * about once a second. Writing (and closing, which updates the file size on the memory stick) in the calling thread
  * stalled the game for tens of milliseconds whenever the 2-second statistics were printed - a visible hitch. */
@@ -65,7 +66,23 @@ static int log_thread(SceSize args, void *argp)
 void log_init(const char *dir)
 {
     strncpy(g_basedir, dir, sizeof g_basedir - 1);
-    snprintf(g_log_path, sizeof g_log_path, "%snfs3log.txt", g_basedir);
+    strcpy(g_outdir, g_basedir);
+    {   /* logdir.txt next to the EBOOT (PSPLink runs): log and screenshots go to that directory, e.g. the memory
+         * stick - heavy writes over PSPLink's USB link (screenshots) killed the link mid-run */
+        char p[300];
+        snprintf(p, sizeof p, "%slogdir.txt", g_basedir);
+        SceUID fd = sceIoOpen(p, PSP_O_RDONLY, 0);
+        if (fd >= 0) {
+            int n = sceIoRead(fd, p, sizeof p - 1);
+            sceIoClose(fd);
+            if (n > 0) {
+                p[n] = 0;
+                p[strcspn(p, "\r\n")] = 0;
+                if (p[0]) snprintf(g_outdir, sizeof g_outdir, "%s", p);
+            }
+        }
+    }
+    snprintf(g_log_path, sizeof g_log_path, "%snfs3log.txt", g_outdir);
     g_log_fd = sceIoOpen(g_log_path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     g_log_sema = sceKernelCreateSema("log", 0, 1, 1, 0);
     g_log_wake = sceKernelCreateSema("logwake", 0, 0, 1, 0);
@@ -92,6 +109,18 @@ void log_close(void)
     log_flush_now();
     if (g_log_fd >= 0) sceIoClose(g_log_fd);
     g_log_fd = -1;
+    if (strcmp(g_outdir, g_basedir)) {   /* logdir.txt: copy the finished log next to the EBOOT (PSPLink: to the PC) */
+        static char buf[16384];
+        char dst[300];
+        snprintf(dst, sizeof dst, "%snfs3log.txt", g_basedir);
+        SceUID in = sceIoOpen(g_log_path, PSP_O_RDONLY, 0), out = sceIoOpen(dst, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+        if (in >= 0 && out >= 0) {
+            int n;
+            while ((n = sceIoRead(in, buf, sizeof buf)) > 0) sceIoWrite(out, buf, n);
+        }
+        if (in >= 0) sceIoClose(in);
+        if (out >= 0) sceIoClose(out);
+    }
 }
 
 void logf_(const char *fmt, ...)

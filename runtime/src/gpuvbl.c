@@ -133,7 +133,8 @@ void gpu_present(void)
             sceDisplayGetFrameBuf(&top, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE);
             if (top && bw > 0) {
                 char path[300];
-                snprintf(path, sizeof path, "%sshot%u.bmp", g_basedir, (unsigned)taken);
+                extern char g_outdir[256];
+                snprintf(path, sizeof path, "%sshot%u.bmp", g_outdir, (unsigned)taken);
                 FILE *f = fopen(path, "wb");
                 if (f) {
                     static uint8_t row[480 * 3];

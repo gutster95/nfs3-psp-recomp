@@ -228,3 +228,12 @@
   also while a slow picture was still being drawn into it - misread as a 2D screen mid-way and moved to the third
   buffer half-drawn. Marked only when a new picture is shown. Not verified yet (PSPLink died: the pack reads over
   USB during loads seem to kill the USB link - pack back onto the memory stick).
+- Pause screen / road textures, corrected picture: NFS3 does not read the frame back for the pause screen, it copies
+  it within VRAM (op 0x80). Scaling the hi-res picture back into the PS1 frame (GE or CPU) broke the road textures
+  for the rest of the race (cause not found; the road's page 640,256 and CLUT 704,301 lie outside the frames).
+  The fix that made the pause screen stable was the "new picture only when a new picture is shown" change. The
+  scaled picture now only serves VRAM -> CPU readbacks (gpu_read; none seen in NFS3 so far), VRAM is not written.
+- PSPLink/USB: the link died with heavy USB traffic (pack reads, screenshots) - the user swapped the USB cable.
+  logdir.txt next to the PRX (ms0:/PSP/GAME/NFS3PSP/) puts the log and screenshots on the memory stick; the log is
+  copied to host0: when the game quits; screenshots via `pspsh -e "cp ms0:/... host0:/..."`. NFS3.PAK is on the
+  memory stick again (pakpath.txt). HOME -> quit works from the XMB (user).

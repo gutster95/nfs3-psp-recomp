@@ -803,7 +803,9 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
     if (g_bench_stage == 9) return;
     if (S.clut != cl) { sceGuClutLoad(depth ? 32 : 2, cl); S.clut = cl; }
     int lw = 8, lh = 8, off = 0;
-    if ((g_rs.tw_mask_x || g_rs.tw_mask_y) && tw_geom(depth, &lw, &lh, &off)) g_tw_ge++;
+    if ((g_rs.tw_mask_x || g_rs.tw_mask_y) && tw_geom(depth, &lw, &lh, &off)) {
+        g_tw_ge++;
+    }
     /* tex_psm: depth, plus the window size for windowed textures (then never equal to depth: the memo in
      * setup_texture misses and the next unwindowed primitive sets the full page again) */
     int psm = depth | ((8 - lw) << 2) | ((8 - lh) << 6);
@@ -851,6 +853,7 @@ static uint32_t g_frames_read_vb;  /* vblank of the last read */
 int g_frames_forced;   /* settings.txt frames1x=1: always draw frame primitives into PS1 VRAM too (debug) */
 
 static void frame_to_1x(int k);
+int g_note_readback;   /* gpu.c: the read is a VRAM -> CPU readback */
 void ge_note_read(int x, int y, int w, int h)
 {
     if (!g_hires) return;
@@ -861,8 +864,7 @@ void ge_note_read(int x, int y, int w, int h)
             if (!g_frames_read) {
                 /* its 1x picture in PS1 VRAM is stale: scale the hi-res picture back into it first (NFS3's pause
                  * screen reads the displayed frame as its background; it showed an old picture every other frame) */
-                if (f->drawn) frame_to_1x(k);
-                if (g_frames[k ^ 1].used && g_frames[k ^ 1].drawn) frame_to_1x(k ^ 1);
+                if (f->drawn && g_note_readback) frame_to_1x(k);
                 g_frames_read = 1;
                 logf_("ge: game reads a displayed frame (%d,%d %dx%d): 1x frame rendering on\n", x, y, w, h);
             }
@@ -1078,29 +1080,37 @@ static void prepare_frame(int k)
     flat_sprite(br, 0, 480, 272, 0xFF000000u);
 }
 
-/* Hi-res frame -> its 1x rectangle in PS1 VRAM: the PSP buffer scaled down by the GE (bilinear) */
+/* Hi-res frame -> the data of a VRAM readback (gpu.c gpu_read): the PSP picture scaled down by the CPU (nearest).
+ * Rare (NFS3: the pause screen reads the displayed frame back as its background; its 1x copy in VRAM is stale in
+ * hi-res). PS1 VRAM itself is not written: writing the picture there (GE or CPU) broke the road textures for the
+ * rest of the race - cause not found yet. */
+uint16_t *g_rb_buf;      /* scaled picture, g_rb_rect[2] x g_rb_rect[3] */
+int g_rb_rect[4], g_rb_on;
 static void frame_to_1x(int k)
 {
     Frame *f = &g_frames[k];
-    ge_begin();
-    bind(-1);
-    set_scissor(f->x, f->y, f->x + f->w - 1, f->y + f->h - 1);
-    set_blend(-1); set_atest(0); set_tex(1); set_tfx(1); set_filter(1);
-    S.stencil = -1;
-    sceGuStencilFunc(GU_ALWAYS, 0, 0xFF);
-    sceGuStencilOp(GU_KEEP, GU_KEEP, GU_KEEP);
-    sceGuTexMode(GU_PSM_5551, 0, 0, 0);
-    sceGuTexImage(0, 512, 512, 512, (void *)(EDRAM + FB_OFF(f->buf)));
-    sceGuTexFlush();
-    S.tex_ptr = 0; S.tex_psm = -1;                 /* the next textured primitive sets its texture again */
-    HVtx *v = sceGuGetMemory(2 * (int)sizeof(HVtx));
-    float x0 = map_x(f, (float)f->x), x1 = map_x(f, (float)(f->x + f->w));
-    v[0] = (HVtx){(uint16_t)(x0 + 0.5f), 0, 0xFFFFFFFFu, (float)f->x, (float)f->y, 0};
-    v[1] = (HVtx){(uint16_t)(x1 + 0.5f), 272, 0xFFFFFFFFu, (float)(f->x + f->w), (float)(f->y + f->h), 0};
-    sceGuDrawArray(GU_SPRITES, HFMT, 2, 0, v);
-    set_filter(0);
-    touch(f->x, f->y, f->x + f->w - 1, f->y + f->h - 1, 1);
-    check_list();
+    if (f->w > 640 || f->h > 512) return;
+    if (!g_rb_buf) g_rb_buf = memalign(64, 640 * 512 * 2);
+    if (!g_rb_buf) return;
+    g_sync_why = 3;
+    ge_sync();                                     /* the hi-res picture is complete */
+    ge_begin();                                    /* callers may be building a list (tex_page) */
+    const uint16_t *src = (const uint16_t *)(0x40000000u | (EDRAM + FB_OFF(f->buf)));
+    float x0 = map_x(f, (float)f->x), kx = (map_x(f, (float)(f->x + f->w)) - x0) / (float)f->w;
+    float ky = 272.0f / (float)f->h;
+    for (int y = 0; y < f->h; y++) {
+        int sy = (int)(((float)y + 0.5f) * ky);
+        if (sy > 271) sy = 271;
+        const uint16_t *srow = src + sy * 512;
+        uint16_t *drow = g_rb_buf + y * f->w;
+        for (int x = 0; x < f->w; x++) {
+            int sx = (int)(x0 + ((float)x + 0.5f) * kx);
+            drow[x] = srow[sx < 0 ? 0 : sx > 479 ? 479 : sx];
+        }
+    }
+    g_rb_rect[0] = f->x; g_rb_rect[1] = f->y; g_rb_rect[2] = f->w; g_rb_rect[3] = f->h;
+    g_rb_on = 1;
+    logf_("ge: hi-res frame %d (%d,%d %dx%d, buffer %d) scaled for a readback\n", k, f->x, f->y, f->w, f->h, f->buf);
 }
 
 /* ---- drawing ------------------------------------------------------------------------------------------------- */

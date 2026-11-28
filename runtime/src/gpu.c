@@ -221,7 +221,7 @@ static void exec(const uint32_t *f)
         if (!g_xh) g_xh = 512;
         g_xi = 0;
         g_xfer_dir = (op >> 5) == 5 ? 1 : 2;
-        if (g_xfer_dir == 2) ge_note_read(g_xx, g_xy, g_xw, g_xh);
+        if (g_xfer_dir == 2) { extern int g_note_readback; g_note_readback = 1; ge_note_read(g_xx, g_xy, g_xw, g_xh); g_note_readback = 0; }
         extern int ge_upload_needs_sync(int x, int y, int w, int h);
         if (g_xfer_dir == 2 || ge_upload_needs_sync(g_xx, g_xy, g_xw, g_xh)) {
             g_sync_why = g_xfer_dir == 1 ? 2 : 3;
@@ -362,13 +362,19 @@ void gpu_packet(const uint32_t *w, uint32_t n)
 uint32_t gpu_read(void)
 {
     if (g_xfer_dir == 2) {
-        uint32_t lo, hi;
-        int x = (g_xx + g_xi % g_xw) & 1023, y = (g_xy + g_xi / g_xw) & 511;
-        lo = g_vram[y * 1024 + x]; g_xi++;
-        x = (g_xx + g_xi % g_xw) & 1023; y = (g_xy + g_xi / g_xw) & 511;
-        hi = g_vram[y * 1024 + x]; g_xi++;
-        if (g_xi >= g_xw * g_xh) g_xfer_dir = 0;
-        return lo | (hi << 16);
+        extern uint16_t *g_rb_buf;
+        extern int g_rb_rect[4], g_rb_on;
+        uint32_t px[2];
+        for (int i = 0; i < 2; i++) {
+            int x = (g_xx + g_xi % g_xw) & 1023, y = (g_xy + g_xi / g_xw) & 511;
+            int rx = x - g_rb_rect[0], ry = y - g_rb_rect[1];
+            if (g_rb_on && rx >= 0 && ry >= 0 && rx < g_rb_rect[2] && ry < g_rb_rect[3])
+                px[i] = g_rb_buf[ry * g_rb_rect[2] + rx];   /* hi-res picture (ge.c frame_to_1x) */
+            else px[i] = g_vram[y * 1024 + x];
+            g_xi++;
+        }
+        if (g_xi >= g_xw * g_xh) { g_xfer_dir = 0; g_rb_on = 0; }
+        return px[0] | (px[1] << 16);
     }
     return 0;
 }
