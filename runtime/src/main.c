@@ -44,6 +44,7 @@ static int load_exe(void)
 
 /* Optional settings.txt next to the EBOOT, lines "name=value" (test and debug options, the settings menu). */
 int g_snap_at[2];   /* settings.txt snap_at1/2 (gpuvbl.c) */
+int g_shot_at[2];   /* settings.txt shot_at / shot_every (gpuvbl.c) */
 int g_log_prio;   /* settings.txt log_prio (log.c), 0 = keep 0x48 */
 
 static void load_settings(void)
@@ -64,7 +65,7 @@ static void load_settings(void)
         {"lr_shift", &g_lr_shift}, {"cd_period_us", &g_period_us}, {"cd_pause_us", &g_cd_pause_us},
         {"cd_seek_us", &g_cd_seek_us}, {"cd_first_us", &g_cd_first_us}, {"cd_ack_us", &g_cd_ack_us},
         {"cd_legacy", &g_cd_legacy}, {"snap_at1", &g_snap_at[0]}, {"snap_at2", &g_snap_at[1]},
-        {"me_snapshot", &g_me_snapshot}, {"log_prio", &g_log_prio}, {"sw8", &g_sw8}, {"tw_ge", &g_tw_ge_on}, {"record", &g_rec_record}, {"play", &g_rec_play},
+        {"me_snapshot", &g_me_snapshot}, {"log_prio", &g_log_prio}, {"sw8", &g_sw8}, {"tw_ge", &g_tw_ge_on}, {"record", &g_rec_record}, {"shot_at", &g_shot_at[0]}, {"shot_every", &g_shot_at[1]}, {"play", &g_rec_play},
         {"card_event_us", &g_card_event_us},
     };
     char path[300], line[64];

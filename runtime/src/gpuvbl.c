@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <pspctrl.h>
+#include <pspdisplay.h>
 #include "rt.h"
 #include "gpu.h"
 #include "ge.h"
@@ -119,6 +120,51 @@ void gpu_present(void)
             taken++;
             logf_("timed snapshot at vblank %u, real time %u ms\n", (unsigned)g_vblank_count, (unsigned)(now_us() / 1000));
             gpu_snapshot();
+        }
+    }
+    {   /* settings.txt shot_at=<vblank>, shot_every=<vblanks>: up to 16 screenshots of the PSP display buffer
+         * (shotN.bmp next to the EBOOT, what the player sees - PPSSPP tests of the presentation and hi-res) */
+        extern int g_shot_at[2];
+        extern uint32_t g_vblank_count;
+        static uint32_t taken;
+        uint32_t s0 = (uint32_t)g_shot_at[0], d = g_shot_at[1] > 0 ? (uint32_t)g_shot_at[1] : 600;
+        if (s0 && taken < 16 && g_vblank_count >= s0 + taken * d) {
+            void *top; int bw, fmt;
+            sceDisplayGetFrameBuf(&top, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE);
+            if (top && bw > 0) {
+                char path[300];
+                snprintf(path, sizeof path, "%sshot%u.bmp", g_basedir, (unsigned)taken);
+                FILE *f = fopen(path, "wb");
+                if (f) {
+                    static uint8_t row[480 * 3];
+                    uint8_t h[54] = {'B', 'M'};
+                    uint32_t size = 54 + 480 * 272 * 3;
+                    memcpy(h + 2, &size, 4); h[10] = 54; h[14] = 40;
+                    uint32_t w = 480, hh = 272; memcpy(h + 18, &w, 4); memcpy(h + 22, &hh, 4);
+                    h[26] = 1; h[28] = 24;
+                    fwrite(h, 1, 54, f);
+                    const uint8_t *base = (const uint8_t *)((uintptr_t)top | 0x40000000u);
+                    for (int y = 271; y >= 0; y--) {
+                        for (int x = 0; x < 480; x++) {
+                            uint32_t r, g, b;
+                            if (fmt == PSP_DISPLAY_PIXEL_FORMAT_8888) {
+                                uint32_t p = ((const uint32_t *)base)[y * bw + x];
+                                r = p & 0xFF; g = (p >> 8) & 0xFF; b = (p >> 16) & 0xFF;
+                            } else {
+                                uint32_t p = ((const uint16_t *)base)[y * bw + x];
+                                if (fmt == PSP_DISPLAY_PIXEL_FORMAT_565) { r = (p & 31) << 3; g = ((p >> 5) & 63) << 2; b = ((p >> 11) & 31) << 3; }
+                                else if (fmt == PSP_DISPLAY_PIXEL_FORMAT_4444) { r = (p & 15) << 4; g = ((p >> 4) & 15) << 4; b = ((p >> 8) & 15) << 4; }
+                                else { r = (p & 31) << 3; g = ((p >> 5) & 31) << 3; b = ((p >> 10) & 31) << 3; }
+                            }
+                            row[x * 3] = (uint8_t)b; row[x * 3 + 1] = (uint8_t)g; row[x * 3 + 2] = (uint8_t)r;
+                        }
+                        fwrite(row, 1, sizeof row, f);
+                    }
+                    fclose(f);
+                }
+                logf_("screenshot %u at vblank %u\n", (unsigned)taken, (unsigned)g_vblank_count);
+            }
+            taken++;
         }
     }
     {   /* settings.txt autoexit=N: quit after N seconds (PSPLink profiling runs) */

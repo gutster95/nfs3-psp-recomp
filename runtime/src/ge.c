@@ -820,11 +820,11 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
  * Mapping: the 4:3 picture in the centre 363x272, or the full 480 pixels for a 16:9 (anamorphic) picture
  * (ge_wide_now). 3D primitives are recognised by vertices the GTE produced in the last frames (PGXP pass). */
 
-/* Hi-res and the perspective-correct 3D pass are off by default: on the real PSP the GE's transform mode drops
- * or distorts parts of the 3D scene (fine in PPSSPP); everything is drawn in through mode then (settings.txt can
- * enable them for experiments). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
+/* Hi-res is on by default (2026-11-28; the 2D through-mode mapping, checked in PPSSPP: intro, menus, race). The
+ * perspective-correct 3D pass (pgxp) stays off: on the real PSP the GE's transform mode dropped or distorted parts
+ * of the 3D scene in the GT2 port (fine in PPSSPP). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
  * window patch yet. */
-int g_hires = 0, g_widescreen = 0;
+int g_hires = 1, g_widescreen = 0;   /* hi-res: PSP resolution (363x272 for 4:3), settings.txt hires=0 for 1x */
 int g_disp24;                    /* the display area is in 24-bit mode (gpu.c, GP1(08) bit 4) */
 static uint16_t *g_conv24;       /* 512x512 15-bit texture for the 24-bit display mode (present_scaled) */
 static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converted into g_conv24, new data in it */
@@ -1000,8 +1000,8 @@ static void flat_sprite(float x0, float y0, float x1, float y1, uint32_t c)
     sceGuDrawArray(GU_SPRITES, HFMT, 2, 0, v);
 }
 
-/* Before the first draw into a frame after it was shown: clear the widescreen side bands, which 2D-only screens
- * never overwrite. */
+/* Before the first draw into a frame after it was shown: clear the side bands left and right of the picture,
+ * which nothing else overwrites (4:3 hi-res showed stale pictures there, e.g. from an earlier screen). */
 static void prepare_frame(int k)
 {
     Frame *f = &g_frames[k];
@@ -1010,7 +1010,7 @@ static void prepare_frame(int k)
     f->band_clear = 0;
     f->n3d_last = f->n3d_cur;                  /* first draw of a new picture into this buffer */
     f->n3d_cur = 0;
-    if (!g_widescreen) return;
+    if (map_x(f, (float)f->x) <= 0.5f && map_x(f, (float)(f->x + f->w)) >= 479.5f) return;   /* no bands */
     bind(k);
     set_scissor(0, 0, 479, 271);
     set_tex(0); set_blend(-1); set_atest(0);

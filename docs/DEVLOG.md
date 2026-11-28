@@ -158,3 +158,11 @@
   verified yet. pakpath.txt makes PSPLink runs read NFS3.PAK from the memory stick (ms0:/PSP/GAME/NFS3PSP).
 - Hang watchdog (watchdog.c): priority 0x08, writes ms0:/PSP/GAME/NFS3PSP/hang.txt when the game thread stops
   polling for 3 s.
+
+## 2026-11-28 - PSP resolution (hi-res) on by default
+- settings.txt shot_at=<vblank> / shot_every=<n>: screenshots of the PSP display buffer (shotN.bmp) - presentation
+  checks in PPSSPP without a PSP.
+- hires=1 (frames drawn a second time, mapped to PSP pixels, 363x272 for 4:3) checked in PPSSPP across intro,
+  front end and race: correct, except stale pictures in the side bands - they were only cleared in widescreen
+  mode; now always when the picture does not cover all 480 columns. hires is the default now. On the real PSP not
+  verified yet (GT2 had problems only with the perspective-correct pgxp pass, which stays off).
