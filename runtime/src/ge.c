@@ -1113,7 +1113,7 @@ int g_rb_rect[4], g_rb_on;
 static void frame_to_1x(int k)
 {
     Frame *f = &g_frames[k];
-    if (f->w > 640 || f->h > 512) return;
+    if (me_on_me() || f->w > 640 || f->h > 512) return;   /* the ME cannot read eDRAM */
     if (!g_rb_buf) g_rb_buf = memalign(64, 640 * 512 * 2);
     if (!g_rb_buf) return;
     g_sync_why = 3;

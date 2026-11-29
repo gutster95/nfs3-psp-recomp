@@ -475,6 +475,13 @@ stats:
               (unsigned)g_ge_syncs);
         {
             {
+                extern uint32_t g_snap_walks, g_snap_words, g_snap_waits;
+                if (g_snap_walks)
+                    logf_("me async: %u list snapshots (%u KB), %u back-pressure waits\n", (unsigned)g_snap_walks,
+                          (unsigned)(g_snap_words / 256), (unsigned)g_snap_waits);
+                g_snap_walks = g_snap_words = g_snap_waits = 0;
+            }
+            {
                 extern uint32_t g_memo_hits, g_memo_miss, g_clut_conv;
                 logf_("texture setup: memo %u hits %u misses, %u CLUT conversions\n", (unsigned)g_memo_hits,
                       (unsigned)g_memo_miss, (unsigned)g_clut_conv);

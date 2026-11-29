@@ -183,6 +183,10 @@ static void dma_run(int ch)
                 last_vb = g_vblank_count;
                 g_pace_hist[d >= 4 ? 4 : d]++;
             }
+            if (g_me_active) {
+                extern int me_post_walk_snap(uint32_t madr, int hud);
+                if (me_post_walk_snap(madr, NFS3_HUD_OT && madr == NFS3_HUD_OT)) { PHASE_END(); break; }   /* done now */
+            }
             if (g_me_active) {                  /* the ME walks it; DMA2 stays busy until then (me_service) */
                 if (g_walk_pending) {
                     static int told;

@@ -32,7 +32,7 @@ int g_me_active;
 
 #define RING 4096
 #define LOGN 64
-enum { CMD_GP0 = 1, CMD_GP1, CMD_WALK, CMD_BLOCK_IN, CMD_BLOCK_OUT, CMD_VBLANK, CMD_READ1, CMD_BLOCK_SNAP };
+enum { CMD_GP0 = 1, CMD_GP1, CMD_WALK, CMD_BLOCK_IN, CMD_BLOCK_OUT, CMD_VBLANK, CMD_READ1, CMD_BLOCK_SNAP, CMD_WALK_SNAP };
 
 typedef struct {
     uint32_t head, tail;                 /* commands posted (main) / processed (ME), monotonic */
@@ -136,6 +136,15 @@ static void me_exec(volatile uint32_t *e)
         for (uint32_t i = 0; i < n; i++)
             *(volatile uint32_t *)(((uintptr_t)(g_ram + ((a + 4 * i) & 0x1FFFFC))) | 0x40000000u) = gpu_read();
         break;
+    case CMD_WALK_SNAP: {                        /* compact copy of a display list (me_post_walk_snap) */
+        me_dcache_wbinv_all();
+        extern int g_walk_hud;
+        g_walk_hud = (int)(n >> 31);
+        const uint32_t *q = (const uint32_t *)a, *end = q + (n & 0x7FFFFFFFu);
+        while (q < end) { uint32_t k = *q++; gpu_packet(q, k); q += k; }
+        g_walk_hud = 0;
+        break;
+    }
     case CMD_VBLANK: gpu_present_core(); break;
     case CMD_READ1: SH->read_val = gpu_read(); break;
     }
@@ -213,6 +222,67 @@ void me_post_walk(uint32_t madr)
     g_dma_idx = SH->head;
     g_walk_t0 = now_us();
 }
+/* Asynchronous display lists (settings.txt me_async, default on): NFS3 waits for each list (DrawSync) right after
+ * DrawOTag, so with the ME walking the game's RAM the two CPUs never ran in parallel - the ME only added latency.
+ * Here the main CPU copies the list at DMA time into a compact snapshot (packets in list order: word count, words)
+ * and the DMA is complete for the game at once, as on the PS1 where the DMA has read the list when it ends; the ME
+ * draws the snapshot while the game builds the next picture. At most WALKS_INFLIGHT lists wait for the ME. */
+#define LSNAP_WORDS (512 * 1024)
+#define LSNAP_HALF (LSNAP_WORDS / 2)
+#define WALKS_INFLIGHT 3
+int g_me_async = 1;
+static uint32_t *g_lsnap;
+static uint32_t g_lsnap_pos, g_lsnap_idx[2], g_lsnap_half;
+static uint32_t g_walk_idx[WALKS_INFLIGHT], g_walk_n;
+uint32_t g_snap_walks, g_snap_words, g_snap_waits;   /* statistics */
+int me_post_walk_snap(uint32_t madr, int hud)
+{
+    if (!g_me_async) return 0;
+    if (!g_lsnap) g_lsnap = memalign(64, LSNAP_WORDS * 4);
+    if (!g_lsnap) return 0;
+    {   /* back-pressure: the list posted WALKS_INFLIGHT lists ago must be done */
+        uint32_t old = g_walk_idx[g_walk_n % WALKS_INFLIGHT];
+        if (old && (int32_t)(SH->tail - old) < 0) {
+            g_snap_waits++;
+            while ((int32_t)(SH->tail - old) < 0) me_service();
+        }
+    }
+    uint32_t half = g_lsnap_pos / LSNAP_HALF;
+    if (g_lsnap_pos + 65536 > (half + 1) * LSNAP_HALF) {         /* less than 64K words left: the other half */
+        half ^= 1;
+        g_lsnap_pos = half * LSNAP_HALF;
+    }
+    if (half != g_lsnap_half) {                                  /* entering a half: its old lists are drawn */
+        while ((int32_t)(SH->tail - g_lsnap_idx[half]) < 0) me_service();
+        g_lsnap_half = half;
+    }
+    uint32_t *d = &g_lsnap[g_lsnap_pos], *q = d, *end = &g_lsnap[(half + 1) * LSNAP_HALF];
+    uint32_t a = madr & 0x1FFFFC, guard = 0, npk = 0;
+    for (;;) {
+        uint32_t hdr = *(uint32_t *)(g_ram + a);
+        uint32_t n = hdr >> 24;
+        if (n) {
+            if (q + 1 + n > end) return 0;                       /* too big for the snapshot: normal walk */
+            *q++ = n;
+            for (uint32_t i = 0; i < n; i++) *q++ = *(uint32_t *)(g_ram + ((a + 4 + 4 * i) & 0x1FFFFC));
+            if ((hdr & 0x1FFFFC) == a && !(hdr & 0x800000)) break;   /* self-linked packet (gpu_walk) */
+            if (++npk >= 32768) break;
+        }
+        if (hdr & 0x800000) break;
+        a = hdr & 0x1FFFFC;
+        if (++guard >= 0x100000) break;
+    }
+    uint32_t words = (uint32_t)(q - d);
+    g_lsnap_pos = (g_lsnap_pos + words + 15) & ~15u;
+    sceKernelDcacheWritebackAll();                    /* the snapshot and earlier CPU writes (textures, CLUTs) */
+    post(CMD_WALK_SNAP, (uint32_t)d, words | (hud ? 0x80000000u : 0));
+    g_lsnap_idx[half] = SH->head;
+    g_walk_idx[g_walk_n++ % WALKS_INFLIGHT] = SH->head;
+    g_snap_walks++;
+    g_snap_words += words;
+    return 1;
+}
+
 /* CPU -> VRAM block DMA: the ME runs behind the game, and the game may reuse the source buffer right after the DMA (the race
  * HUD builds each text's glyphs in one buffer and uploads them string by string). Reading g_ram later uploaded the
  * next string's pixels (wrong HUD glyphs, "2:22.222"). The words are copied at DMA time into this ring, as the PS1
