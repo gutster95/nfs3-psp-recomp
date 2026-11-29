@@ -263,3 +263,14 @@
   T-junction seams that close at 320x240 open at the PSP resolution. Opaque 3D polygons in the hi-res pass now
   grow ~0.4 PSP pixels away from their centre (settings crack_fix=0 turns it off).
 - settings shot_max=<n> (default 16) for long screenshot series.
+
+## 2026-11-29 - 16:9 culling, road lines
+- Polygons flashing in at the 16:9 edges: the track/scenery renderer 0x800AFB5C culls per polygon in camera space
+  - after each RTPS it reads MAC1 (x) and MAC3 (z) and counts x < z and -x < z (a 90-degree cone). The GTE squeeze
+  for 16:9 changes only the projected x, so polygons in the extra side areas were dropped. Profile overrides make
+  the 8 comparisons x * 3/4 < z with widescreen (build/findcull.py found no other MAC1-vs-MAC3 comparisons).
+  PPSSPP: a missing wedge of road at the left edge is filled now. Cars/objects use other code (still to check).
+- Dotted / dashed lines on the road in hi-res: not seams (growing opaque polygons by 0.4-0.8 px changed nothing,
+  measured with build/holes.py) but texture sampling: the GE samples the texels at the maximum u / v that the PS1
+  never draws (right/bottom edges excluded) - the neighbouring texture's border. Hi-res polygons use float UVs
+  (FVtx) moved half a texel towards the polygon's UV centre. The grow code was removed.

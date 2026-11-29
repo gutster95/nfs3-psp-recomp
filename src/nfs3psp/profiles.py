@@ -57,6 +57,18 @@ US = Profile(
     boot_text=(0x80010000, 0x80010008), resident_text=(0x800496D8, 0x800F3F18),
     overlay_entry_table=0, setjmp=0x800CCC54, longjmp=0xFFFFFFFC,   # setjmp: BIOS A0:13 stub (libapi intr.c only)
     ovl_loader=0x8008B278, ovl_jump=None, entry=0x800C6CA8, exe_lba=170,
+    overrides={
+        # 16:9 culling: the track/scenery polygon renderer 0x800AFB5C counts, per vertex after RTPS, x < z and -x < z
+        # with x = MAC1, z = MAC3 (camera space) and drops polygons outside the 90-degree cone. The GTE squeezes only
+        # the projected x for 16:9 (gte.c), so polygons beyond the old side edges were dropped: they flashed in at
+        # the screen edges. With widescreen the cone is 4/3 wider: x * 3/4 < z. (build/findcull.py: the only
+        # MAC1-vs-MAC3 comparisons in the code.)
+        **{("resident", a): (f"c->r[{d}] = g_widescreen ? (uint32_t)((int64_t)(int32_t)c->r[{s}] * 3 < "
+                             f"(int64_t)(int32_t)c->r[{t}] * 4) : (uint32_t)((int32_t)c->r[{s}] < (int32_t)c->r[{t}]);")
+           for a, d, s, t in ((0x800AFCD8, 10, 8, 7), (0x800AFCE0, 5, 8, 7), (0x800AFD4C, 2, 15, 25),
+                              (0x800AFD5C, 2, 2, 25), (0x800AFDDC, 2, 6, 17), (0x800AFDEC, 2, 2, 17),
+                              (0x800AFE20, 2, 12, 24), (0x800AFE30, 2, 2, 24))},
+    },
     hud_ot=0x80129D20,   # walklog: 2nd list of each race frame, ~100 packets, own clip area for the minimap
     memprof=True,   # data/memprof/us: PPSSPP run front end -> race (2026-11-28)
     hooks={
