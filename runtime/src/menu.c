@@ -9,6 +9,7 @@
 #include <pspkernel.h>
 #include "rt.h"
 #include "game.h"
+#include "me.h"
 
 extern int g_show_fps, g_lr_shift, g_widescreen, g_tex_filter;
 extern volatile int g_spu_paused;
@@ -51,9 +52,9 @@ static void save_settings(void)
 static void toggle(int item)
 {
     switch (item) {
-    case M_FLT: g_tex_filter ^= 1; break;
-    case M_WS: { extern void ge_picture_changed(void); g_widescreen ^= 1; ge_picture_changed(); break; }
-    case M_FPS: g_show_fps ^= 1; break;
+    case M_FLT: me_set_setting(&g_tex_filter, g_tex_filter ^ 1, 0); break;
+    case M_WS: me_set_setting(&g_widescreen, g_widescreen ^ 1, 1); break;
+    case M_FPS: me_set_setting(&g_show_fps, g_show_fps ^ 1, 0); break;
     case M_LR: g_lr_shift ^= 1; break;
     }
 }

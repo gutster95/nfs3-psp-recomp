@@ -4,7 +4,7 @@
  * addition). Everything else (saturation, flags, UNR division, register quirks) follows the documentation. */
 #include <string.h>
 #include "rt.h"
-extern uint32_t g_gte_nproj;
+uint32_t g_gte_nproj;   /* projections (ge.c triple buffering / 3D picture test), main CPU data */
 extern int g_pgxp;
 #include "ge.h"
 #include "prof.h"

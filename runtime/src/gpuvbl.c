@@ -2,6 +2,7 @@
  * statistics collected by the game-side hooks. Kept out of gpu.c, whose data belongs to the Media Engine when it runs
  * the GPU path (me.c: the main CPU must not write that data block). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <pspctrl.h>
 #include <pspdisplay.h>
@@ -120,6 +121,49 @@ void gpu_present(void)
             taken++;
             logf_("timed snapshot at vblank %u, real time %u ms\n", (unsigned)g_vblank_count, (unsigned)(now_us() / 1000));
             gpu_snapshot();
+        }
+    }
+    {   /* settings.txt burst_at=<vblank>[, burst_at2]: the displayed PSP buffer copied at 16 consecutive vblanks into
+         * RAM (fast flicker is missed by single screenshots), written afterwards as burstN_K.bmp */
+        extern int g_burst_at[2];
+        extern uint32_t g_vblank_count;
+        static uint16_t *buf[16];
+        static int k = -1, which;
+        if (k < 0 && which < 2 && g_burst_at[which] && g_vblank_count >= (uint32_t)g_burst_at[which]) k = 0;
+        if (k >= 0) {
+            void *top; int bw, fmt;
+            sceDisplayGetFrameBuf(&top, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE);
+            if (!buf[k]) buf[k] = malloc(512 * 272 * 2);
+            if (buf[k] && top) memcpy(buf[k], (void *)((uintptr_t)top | 0x40000000u), 512 * 272 * 2);
+            if (++k == 16) {
+                extern char g_outdir[256];
+                for (int i = 0; i < 16; i++) {
+                    if (!buf[i]) continue;
+                    char path[300];
+                    snprintf(path, sizeof path, "%sburst%d_%02d.bmp", g_outdir, which, i);
+                    FILE *f = fopen(path, "wb");
+                    if (!f) continue;
+                    static uint8_t row[480 * 3];
+                    uint8_t h[54] = {'B', 'M'};
+                    uint32_t size = 54 + 480 * 272 * 3, w = 480, hh = 272;
+                    memcpy(h + 2, &size, 4); h[10] = 54; h[14] = 40; memcpy(h + 18, &w, 4); memcpy(h + 22, &hh, 4);
+                    h[26] = 1; h[28] = 24;
+                    fwrite(h, 1, 54, f);
+                    for (int y = 271; y >= 0; y--) {
+                        for (int x = 0; x < 480; x++) {
+                            uint32_t p = buf[i][y * 512 + x];
+                            row[x * 3] = (uint8_t)(((p >> 10) & 31) << 3);
+                            row[x * 3 + 1] = (uint8_t)(((p >> 5) & 31) << 3);
+                            row[x * 3 + 2] = (uint8_t)((p & 31) << 3);
+                        }
+                        fwrite(row, 1, sizeof row, f);
+                    }
+                    fclose(f);
+                }
+                logf_("burst %d written (vblank %u)\n", which, (unsigned)g_vblank_count);
+                k = -1;
+                which++;
+            }
         }
     }
     {   /* settings.txt shot_at=<vblank>, shot_every=<vblanks>: up to 16 screenshots of the PSP display buffer

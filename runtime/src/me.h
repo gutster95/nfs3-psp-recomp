@@ -27,6 +27,10 @@ uint32_t me_gpu_read(void);          /* GPUREAD port (waits for the ME) */
 uint32_t me_gpu_status(void);        /* GPUSTAT as published by the ME */
 void me_service(void);               /* rt_poll: DMA completion, ME log lines */
 void me_join(void);                  /* wait until the ME has processed everything posted */
+/* Change a setting that lives in the ME data block (ge.c: widescreen, filter, fps counter) from the main CPU (menu):
+ * with the ME running, the ME writes it (its cache write-backs would undo a main CPU write) and calls
+ * ge_picture_changed when asked; otherwise a plain write. */
+void me_set_setting(int *p, int v, int picture_changed);
 void me_note_wait(void);             /* io.c: the game polls DMA2 while the ME is busy */
 extern uint64_t g_me_wait_us;
 extern uint32_t g_me_walks, g_me_walk_us, g_me_walk_max, g_me_waits;

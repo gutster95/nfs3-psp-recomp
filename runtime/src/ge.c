@@ -402,6 +402,9 @@ static void arena_full(void)
 static void ge_kick(int show)
 {
     if (g_inflight && !inflight_done()) { g_sync_why = 11; ge_sync(); }   /* never two lists in flight */
+    /* the previous list is done: record its swap before the next one replaces g_pending_show (without this, with
+     * the ME the bookkeeping kept the first shown buffer as "on screen" forever and drew into the real one: tearing) */
+    if (g_inflight && g_pending_show >= 0) apply_swap();
     g_inflight = 0;
     if (me_on_me()) {
         if (!g_open) ge_begin();                         /* the swap travels with a list */
@@ -883,7 +886,11 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
  * well (GT2: the GE's transform mode dropped or distorted parts of the 3D scene on the PSP). Widescreen (settings.txt widescreen=1) only stretches the picture: NFS3 has no view
  * window patch yet. */
 int g_hires = 1, g_widescreen = 0;   /* hi-res: PSP resolution (frames drawn mapped to 480x272); settings.txt hires=0 for 1x */
-uint32_t g_gte_nproj;            /* GTE perspective projections (RTPS/RTPT vertices), gte.c */
+/* GTE perspective projections (RTPS/RTPT vertices): defined in gte.c, outside the ME data block - the main CPU counts
+ * them; read uncached (with the GPU path on the ME, its copy in the ME block was overwritten by the ME's cache
+ * write-backs: every race picture counted as a 2D screen - no third buffer, no filtering) */
+extern uint32_t g_gte_nproj;
+#define GTE_NPROJ() (me_on_me() ? ME_UC(g_gte_nproj) : g_gte_nproj)
 int g_disp24;                    /* the display area is in 24-bit mode (gpu.c, GP1(08) bit 4) */
 static uint16_t *g_conv24;       /* 512x512 15-bit texture for the 24-bit display mode (present_scaled) */
 static int g_conv_rect[4] = {-1, -1, 0, 0}, g_conv_dirty = 1;   /* area converted into g_conv24, new data in it */
@@ -1013,9 +1020,33 @@ static inline float map_y(const Frame *f, float y) { return f->oy + y * f->ky; }
 static int g_prev_shown = -1;
 static int g_disp_buf = -1;   /* the display buffer set with sceDisplaySetFrameBuf */
 static int g_swap_vcount;
+/* Each buffer: the display vcount at which it was replaced on screen. A replaced buffer is scanned out until the next
+ * vblank; with two swaps in one vblank interval (possible with the ME's service thread) not only the previous but
+ * the one before it was still on screen - drawing into it tore the picture. */
+static uint32_t g_off_vc[3];
+static uint8_t g_off_valid[3];
+static inline uint32_t disp_vcount(void) { return me_on_me() ? me_vcount() : sceDisplayGetVcount(); }
+static void note_replaced(int old, uint32_t vc)
+{
+    if (old >= 0 && old < 3) { g_off_vc[old] = vc; g_off_valid[old] = 1; }
+}
+static inline int still_scanned(int b)
+{
+    if (b < 0 || b > 2 || !g_off_valid[b]) return 0;
+    if (disp_vcount() != g_off_vc[b]) { g_off_valid[b] = 0; return 0; }
+    return 1;
+}
 
 static void wait_scanout_done(int target)
 {
+    /* a swap still pending (ME): the target is about to be shown or still on screen - complete the swap first */
+    if (g_pending_show >= 0 && (target == g_pending_show || target == g_disp_buf)) { g_sync_why = 12; ge_sync(); }
+    if (still_scanned(target)) {
+        uint64_t t = now_us();
+        if (me_on_me()) { while (still_scanned(target)) {} }
+        else { sceDisplayWaitVblankStart(); g_off_valid[target] = 0; }
+        g_wait_us[0] += now_us() - t; g_wait_n[0]++;
+    }
     if (target == g_prev_shown && me_on_me()) {
         uint32_t v = me_vcount();
         if (v == (uint32_t)g_swap_vcount) {
@@ -1102,6 +1133,7 @@ static void flat_sprite(float x0, float y0, float x1, float y1, uint32_t c)
 
 /* Before the first draw into a frame after it was shown: clear the side bands left and right of the picture,
  * which nothing else overwrites (4:3 hi-res showed stale pictures there, e.g. from an earlier screen). */
+int g_tbdiag;   /* settings.txt tbdiag=<vblank>: log the triple-buffer decisions from then on */
 static void prepare_frame(int k)
 {
     Frame *f = &g_frames[k];
@@ -1111,17 +1143,32 @@ static void prepare_frame(int k)
     /* first draw of a new picture into this buffer. 3D pictures: the GTE projections since this buffer's previous
      * picture (/16) - cheap, and robust (counting primitives with marked GTE vertices took a race picture for a 2D
      * screen now and then: in 16:9 it was squeezed to 4:3 with black corners in the sky) */
-    f->n3d_last = (int)((g_gte_nproj - f->proj_mark) >> 4);
-    f->proj_mark = g_gte_nproj;
+    uint32_t np = GTE_NPROJ();
+    f->n3d_last = (int)((np - f->proj_mark) >> 4);
+    f->proj_mark = np;
     f->n3d_cur = 0;
     /* Triple buffering: the frame's PSP buffer may still be on screen (the swap to the other frame takes effect at
      * the next PSP vblank). A 3D picture is drawn completely anew each time, so it moves to the third buffer instead
      * of waiting for that vblank (waiting locked the race to 30 fps). 2D screens may redraw only parts and keep
      * their buffer (bind waits). */
-    if (f->n3d_last >= 32 && (f->buf == g_disp_buf || f->buf == g_prev_shown)) {
-        int other = g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1;
-        for (int b = 0; b < 3; b++)
-            if (b != f->buf && b != other && b != g_disp_buf && b != g_prev_shown) { f->buf = b; g_tb_moves++; break; }
+    {
+        extern int g_tbdiag;
+        static int nd;
+        if (g_tbdiag && nd < 40 && ME_UC(g_vblank_count) >= (uint32_t)g_tbdiag) {
+            nd++;
+            logf_("tb: frame %d n3d %d buf %d disp %d prev %d pending %d other %d\n", k, f->n3d_last, f->buf, g_disp_buf,
+                  g_prev_shown, g_pending_show, g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1);
+        }
+    }
+    if (f->n3d_last >= 32 && (f->buf == g_disp_buf || f->buf == g_prev_shown || f->buf == g_pending_show)) {
+        /* busy: the other frame's buffer, the one on screen and the one whose swap is pending (ME); the previously
+         * shown one is free after the next vblank - take it only when nothing else is (bind waits for it) */
+        int other = g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1, pick = -1;
+        for (int pass = 0; pass < 2 && pick < 0; pass++)
+            for (int b = 0; b < 3; b++)
+                if (b != other && b != g_disp_buf && b != g_pending_show &&
+                    (pass || (b != g_prev_shown && !still_scanned(b)))) { pick = b; break; }
+        if (pick >= 0 && pick != f->buf) { f->buf = pick; g_tb_moves++; }
     }
     float bl = map_x(f, (float)f->x), br = map_x(f, (float)(f->x + f->w));
     if (g_widescreen && WIDE_2D_SCREEN(f)) { float hw = (float)f->w * f->kx3 * 0.375f; bl = 240.0f - hw; br = 240.0f + hw; }
@@ -1682,7 +1729,7 @@ static int frame_for_display(int dx, int dy, int w, int h)
     Frame *f = &g_frames[k];
     int other = g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1, nb = 0;
     while (nb == other || nb == g_shown) nb++;   /* a buffer neither the other frame's nor on screen */
-    *f = (Frame){dx, dy, w, h, 1, 0, 1, 0, 0, nb, g_gte_nproj, 0, 0, 0, 0, 0, 0};
+    *f = (Frame){dx, dy, w, h, 1, 0, 1, 0, 0, nb, GTE_NPROJ(), 0, 0, 0, 0, 0, 0};
     /* 4:3: 362 columns from 59 to 421 - whole-pixel edges (363 put both at x.5, the GE rounded them differently from
      * picture to picture: the edges at the black bands flickered) */
     f->kx2 = (ge_wide_now() ? 480.0f : 362.0f) / w; f->ox2 = 240.0f - (dx + w * 0.5f) * f->kx2;
@@ -1868,6 +1915,7 @@ static void set_display(int show)
     g_prev_shown = g_disp_buf;
     g_swap_vcount = (int)sceDisplayGetVcount();
     g_disp_buf = show;
+    note_replaced(g_prev_shown, (uint32_t)g_swap_vcount);
 }
 
 /* the in-flight presentation list is done: fps digits into the new picture, then show it */
@@ -1877,7 +1925,10 @@ static void apply_swap(void)
     g_pending_show = -1;
     if (show < 0) return;
     if (me_on_me()) {                      /* the main CPU's service thread drew the digits and swapped */
-        if (show != g_disp_buf) { g_prev_shown = g_disp_buf; g_swap_vcount = (int)me_swap_vcount(); g_disp_buf = show; }
+        if (show != g_disp_buf) {
+            g_prev_shown = g_disp_buf; g_swap_vcount = (int)me_swap_vcount(); g_disp_buf = show;
+            note_replaced(g_prev_shown, (uint32_t)g_swap_vcount);
+        }
         return;
     }
     draw_fps(show);
@@ -1890,6 +1941,22 @@ void ge_present(int dx, int dy, int w, int h, int blank)
     frames_read_decay();
     int k = blank ? -1 : frame_for_display(dx, dy, w, h);
     int show;
+    if (k >= 0 && g_frames[k].drawn && me_on_me()) {
+        /* Media Engine: the ME cannot make system calls or reach eDRAM. The picture's list goes to the main CPU's
+         * service thread with the buffer to show; it draws the fps digits and swaps once the GE has finished the
+         * list (me.c svc_thread). apply_swap records the swap when the list is seen done. (Before, the ME called
+         * sceDisplaySetFrameBuf itself right after its own GE wait - the swap was not tied to the vblank the
+         * buffer choice relied on: torn and flickering pictures.) */
+        show = g_frames[k].buf;
+        if (show != g_shown) {
+            fps_frame();
+            g_frames[k ^ 1].band_clear = 1;
+            ge_kick(show);
+        }
+        g_shown = show;
+        PHASE_END();
+        return;
+    }
     if (k >= 0 && g_frames[k].drawn) {
         g_sync_why = 10;
         ge_sync();

@@ -300,3 +300,20 @@
   blocks): ~37 -> ~40. CLUT loads: ~9000 8-bit / 35000 4-bit per 2 s - not the bus problem.
 - The UV inset and filter size test read the vertices back from the vertex arena in uncached eDRAM. One pass in
   local variables, each vertex written once: ~40 -> ~43.
+
+## 2026-11-29 - Media Engine: tearing found and fixed
+- Phone videos of the ME build showed torn pictures (horizontal bands, half-drawn ground). Burst screenshots
+  (burst_at / burst_at2: 16 consecutive vblanks copied to RAM, then written) looked clean - they copy the buffer
+  after it is drawn, so tearing needs a camera.
+- Causes, all in the hi-res present path with the GPU on the ME:
+  1. The ME called sceDisplaySetFrameBuf itself after its own GE wait. Now the picture's list goes to the main
+     CPU's service thread with the buffer to show (ge_kick), which draws the fps digits and swaps when the GE is done.
+  2. ge_kick dropped a finished list's pending swap (g_inflight cleared without apply_swap): the bookkeeping kept the
+     first shown buffer "on screen" forever and the ME drew into the real one. Now the swap is recorded first.
+  3. Two swaps in one vblank interval left the buffer before the previous one on screen. The service thread now
+     swaps at most once per vblank, and each buffer remembers the vcount it was replaced at (still_scanned).
+  4. g_gte_nproj was defined in ge.c (ME data block) but counted by the main CPU: the ME's cache write-backs
+     reset it, so every race picture counted as a 2D screen (no third buffer, no filtering). It now lives in gte.c.
+- Menu settings in the ME data block (widescreen, filter, fps) are set through the ME (me_set_setting / CMD_SET).
+- me_ahead (default 2): display lists the game may run ahead of the ME. me pacing statistics: vblanks between
+  swaps and present->swap latency. Gas script, ME, 16:9 (non-PGO): ~59 fps, 1 vblank between swaps.

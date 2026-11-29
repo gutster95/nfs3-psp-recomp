@@ -32,14 +32,14 @@ int g_me_active;
 
 #define RING 4096
 #define LOGN 64
-enum { CMD_GP0 = 1, CMD_GP1, CMD_WALK, CMD_BLOCK_IN, CMD_BLOCK_OUT, CMD_VBLANK, CMD_READ1, CMD_BLOCK_SNAP, CMD_WALK_SNAP };
+enum { CMD_GP0 = 1, CMD_GP1, CMD_WALK, CMD_BLOCK_IN, CMD_BLOCK_OUT, CMD_VBLANK, CMD_READ1, CMD_BLOCK_SNAP, CMD_WALK_SNAP, CMD_SET };
 
 typedef struct {
     uint32_t head, tail;                 /* commands posted (main) / processed (ME), monotonic */
     uint32_t status, read_val;           /* published by the ME */
     uint32_t vcount, swap_vcount;
     uint32_t time_lo, time_hi;
-    uint32_t req_seq, req_start, req_end, req_show, req_fps, req_wait, done_seq;
+    uint32_t req_seq, req_start, req_end, req_show, req_fps, req_wait, done_seq, req_t;
     uint32_t log_head, log_tail;
     uint32_t alive, exit, ready, started, vshadow;
     uint32_t cur_cmd, cur_arg, walk_pos, walk_pk;   /* ME progress (diagnostics: a walk that does not finish) */
@@ -99,6 +99,7 @@ uint32_t me_ge_submit(const void *start, const void *end, int show, int fps, int
     SH->req_show = (uint32_t)show;
     SH->req_fps = (uint32_t)fps;
     SH->req_wait = (uint32_t)wait;
+    SH->req_t = (uint32_t)me_now_us();
     sync_();
     SH->req_seq = s;
     sync_();
@@ -143,6 +144,11 @@ static void me_exec(volatile uint32_t *e)
         const uint32_t *q = (const uint32_t *)a, *end = q + (n & 0x7FFFFFFFu);
         while (q < end) { uint32_t k = *q++; gpu_packet(q, k); q += k; }
         g_walk_hud = 0;
+        break;
+    }
+    case CMD_SET: {
+        *(int *)a = (int)e[3];
+        if (n) { extern void ge_picture_changed(void); ge_picture_changed(); }
         break;
     }
     case CMD_VBLANK: gpu_present_core(); break;
@@ -212,6 +218,23 @@ static void post(uint32_t cmd, uint32_t a, uint32_t n)
     SH->head = h + 1;
 }
 
+void me_set_setting(int *p, int v, int picture_changed)
+{
+    extern void ge_picture_changed(void);
+    if (!g_me_active) { *p = v; if (picture_changed) ge_picture_changed(); return; }
+    uint32_t h = SH->head;
+    while (h - SH->tail >= RING) me_service();
+    volatile uint32_t *e = SH->ring[h % RING];
+    e[0] = CMD_SET; e[1] = (uint32_t)p; e[2] = (uint32_t)picture_changed; e[3] = (uint32_t)v;
+    sync_();
+    SH->head = h + 1;
+    me_join();                                        /* the ME wrote it into its cache: */
+    /* main CPU code reads it too (gte.c: widescreen): drop the main CPU's cached line, read it from RAM after the
+     * ME's next write-back; meanwhile uncached */
+    ME_UC(*p) = v;
+    sceKernelDcacheInvalidateRange((void *)((uintptr_t)p & ~63u), 64);
+}
+
 void me_post_gp0(uint32_t v) { post(CMD_GP0, v, 0); }
 void me_post_gp1(uint32_t v) { post(CMD_GP1, v, 0); }
 void me_post_vblank(void) { post(CMD_VBLANK, 0, 0); }
@@ -226,22 +249,24 @@ void me_post_walk(uint32_t madr)
  * DrawOTag, so with the ME walking the game's RAM the two CPUs never ran in parallel - the ME only added latency.
  * Here the main CPU copies the list at DMA time into a compact snapshot (packets in list order: word count, words)
  * and the DMA is complete for the game at once, as on the PS1 where the DMA has read the list when it ends; the ME
- * draws the snapshot while the game builds the next picture. At most WALKS_INFLIGHT lists wait for the ME. */
+ * draws the snapshot while the game builds the next picture. At most g_me_ahead lists wait for the ME. */
 #define LSNAP_WORDS (512 * 1024)
 #define LSNAP_HALF (LSNAP_WORDS / 2)
-#define WALKS_INFLIGHT 3
+#define WALKS_MAX 3
+int g_me_ahead = 2;   /* settings.txt me_ahead: display lists the game may run ahead of the ME (1..3) */
 int g_me_async = 1;
 static uint32_t *g_lsnap;
 static uint32_t g_lsnap_pos, g_lsnap_idx[2], g_lsnap_half;
-static uint32_t g_walk_idx[WALKS_INFLIGHT], g_walk_n;
+static uint32_t g_walk_idx[WALKS_MAX], g_walk_n;
 uint32_t g_snap_walks, g_snap_words, g_snap_waits;   /* statistics */
 int me_post_walk_snap(uint32_t madr, int hud)
 {
     if (!g_me_async) return 0;
     if (!g_lsnap) g_lsnap = memalign(64, LSNAP_WORDS * 4);
     if (!g_lsnap) return 0;
-    {   /* back-pressure: the list posted WALKS_INFLIGHT lists ago must be done */
-        uint32_t old = g_walk_idx[g_walk_n % WALKS_INFLIGHT];
+    int ahead = g_me_ahead < 1 ? 1 : g_me_ahead > WALKS_MAX ? WALKS_MAX : g_me_ahead;
+    {   /* back-pressure: the list posted `ahead` lists ago must be done */
+        uint32_t old = g_walk_n >= (uint32_t)ahead ? g_walk_idx[(g_walk_n - ahead) % WALKS_MAX] : 0;
         if (old && (int32_t)(SH->tail - old) < 0) {
             g_snap_waits++;
             while ((int32_t)(SH->tail - old) < 0) me_service();
@@ -277,7 +302,7 @@ int me_post_walk_snap(uint32_t madr, int hud)
     sceKernelDcacheWritebackAll();                    /* the snapshot and earlier CPU writes (textures, CLUTs) */
     post(CMD_WALK_SNAP, (uint32_t)d, words | (hud ? 0x80000000u : 0));
     g_lsnap_idx[half] = SH->head;
-    g_walk_idx[g_walk_n++ % WALKS_INFLIGHT] = SH->head;
+    g_walk_idx[g_walk_n++ % WALKS_MAX] = SH->head;
     g_snap_walks++;
     g_snap_words += words;
     return 1;
@@ -368,6 +393,7 @@ extern void ge_draw_fps_digits(int buf, int value);
 extern void ge_display_buffer_set(int buf);
 uint64_t g_ge_busy_us;                /* statistics: GE time per list (service thread) */
 uint32_t g_ge_lists;
+static uint32_t g_pace_hist[8], g_pace_n, g_pace_lat, g_pace_lat_max;   /* main CPU (service thread) */
 static int svc_thread(SceSize args, void *argp)
 {
     (void)args; (void)argp;
@@ -390,8 +416,23 @@ static int svc_thread(SceSize args, void *argp)
             int show = (int)SH->req_show;
             if (show >= 0) {
                 ge_draw_fps_digits(show, (int)SH->req_fps);
+                /* at most one swap per vblank interval: a second one would hide the picture just shown and leave the
+                 * one before it on screen while the ME considers it free */
+                static uint32_t last_set = 0xFFFFFFFFu;
+                if (sceDisplayGetVcount() == last_set) sceDisplayWaitVblankStart();
                 ge_display_buffer_set(show);
-                SH->swap_vcount = sceDisplayGetVcount();
+                uint32_t vc = sceDisplayGetVcount();
+                last_set = vc;
+                SH->swap_vcount = vc;
+                /* pacing: vblanks between swaps, latency from the ME's present to the swap */
+                static uint32_t last_vc;
+                uint32_t d = vc - last_vc;
+                last_vc = vc;
+                g_pace_hist[d > 7 ? 7 : d]++;
+                uint32_t lat = (uint32_t)now_us() - SH->req_t;
+                g_pace_lat += lat;
+                if (lat > g_pace_lat_max) g_pace_lat_max = lat;
+                g_pace_n++;
             }
             seen = r;
             sync_();
@@ -485,6 +526,14 @@ __attribute__((no_instrument_function)) void __cyg_profile_func_exit(void *fn, v
 /* every 2 s (gpuvbl.c): an ordering-table walk pending for more than 0.5 s - where the ME is */
 void me_prof_log(void)
 {
+    if (g_me_active && g_pace_n) {
+        logf_("me pacing: %u swaps, vblanks between swaps 0:%u 1:%u 2:%u 3:%u 4:%u 5:%u 6:%u 7+:%u, present->swap avg %u us max %u us\n",
+              (unsigned)g_pace_n, (unsigned)g_pace_hist[0], (unsigned)g_pace_hist[1], (unsigned)g_pace_hist[2],
+              (unsigned)g_pace_hist[3], (unsigned)g_pace_hist[4], (unsigned)g_pace_hist[5], (unsigned)g_pace_hist[6],
+              (unsigned)g_pace_hist[7], (unsigned)(g_pace_lat / g_pace_n), (unsigned)g_pace_lat_max);
+        memset(g_pace_hist, 0, sizeof g_pace_hist);
+        g_pace_n = g_pace_lat = g_pace_lat_max = 0;
+    }
     if (!g_walk_t0) return;
     uint64_t d = now_us() - g_walk_t0;
     if (d < 500000) return;
