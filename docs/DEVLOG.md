@@ -286,3 +286,6 @@
   without a hang, rapid screenshots clean. me_gpu=1 is the default again. PGO build, gas script, race:
   4:3 hi-res 53-65, avg ~62 (was ~53); 16:9 46-64, avg ~59 (was ~50). The game's own cap is ~60-64.
 - Known: the fps digits are not drawn into hi-res pictures with the ME.
+- User play test of the ME build: "worst build so far" - glitches, unsynchronised timing, flickering menus, uneven
+  frame rate (log: 38-64 fps in races). The gas-script benchmark did not show it. me_gpu is off by default again;
+  the asynchronous snapshots stay as an option (me_gpu=1) until the menu flicker and the timing are understood.
