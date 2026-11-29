@@ -280,3 +280,9 @@
   (far road rows mixed in the next texture row). UV inset 1.5 texels when filtered (filter_inset=<tenths>).
   PPSSPP still shows some half-dark dots along road polygon edges with filtering (exactly half the brightness;
   not changed by the inset) - to check on the real PSP.
+- Media Engine in parallel: DMA2 lists are copied at DMA time into compact snapshots (me_post_walk_snap: packets in
+  list order, ring of 2 x 1 MB, at most 3 lists in flight) and complete for the game at once; the ME draws them
+  while the game builds the next picture. ME now also with hi-res (frame_to_1x skipped on the ME). PSP: 300-s run
+  without a hang, rapid screenshots clean. me_gpu=1 is the default again. PGO build, gas script, race:
+  4:3 hi-res 53-65, avg ~62 (was ~53); 16:9 46-64, avg ~59 (was ~50). The game's own cap is ~60-64.
+- Known: the fps digits are not drawn into hi-res pictures with the ME.
