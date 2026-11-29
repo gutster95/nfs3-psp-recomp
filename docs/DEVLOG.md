@@ -289,3 +289,14 @@
 - User play test of the ME build: "worst build so far" - glitches, unsynchronised timing, flickering menus, uneven
   frame rate (log: 38-64 fps in races). The gas-script benchmark did not show it. me_gpu is off by default again;
   the asynchronous snapshots stay as an option (me_gpu=1) until the menu flicker and the timing are understood.
+
+## 2026-11-29 - Real play is heavier; textured draw path
+- Real play profile (TRACE build, profile.txt on the memory stick, user driving, 16:9): race ~35 fps avg (min 21).
+  game code 36%, GE draw emit 24%, prim decode 8.5%, IRQ/poll 8.3%, texture setup 7.8%, lists 5%, GTE 4.7%; no GE
+  or scanout waits. The gas script is too light (straight driving).
+- Gas script, 16:9, bench stages: full ~37, untextured (19) ~55, texture set up but drawn untextured (20) ~47,
+  textured without UV inset / filter decisions (21) ~44. No GE sync waits in any case.
+- Swizzled texture pages (swizzle=1, default; CPU reorders each page after its GE copy, window tile offsets in
+  blocks): ~37 -> ~40. CLUT loads: ~9000 8-bit / 35000 4-bit per 2 s - not the bus problem.
+- The UV inset and filter size test read the vertices back from the vertex arena in uncached eDRAM. One pass in
+  local variables, each vertex written once: ~40 -> ~43.

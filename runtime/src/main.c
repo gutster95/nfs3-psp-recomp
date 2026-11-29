@@ -54,7 +54,7 @@ static void load_settings(void)
     extern int g_reverb, g_pad_analog, g_audio, g_autoexit, g_frames_forced, g_show_fps, g_gebench,
         g_membench, g_varena_uncached, g_walklog, g_gedump, g_gebenchfile, g_varena_edram, g_sharp, g_async_present,
         g_list_uncached, g_me_gpu, g_cd_prefetch, g_lr_shift, g_period_us, g_cd_pause_us, g_cd_seek_us,
-        g_cd_first_us, g_card_event_us, g_cd_ack_us, g_cd_legacy, g_me_snapshot, g_snap_at[2], g_sw8, g_tw_ge_on, g_rec_record, g_rec_play, g_bench_stage, g_draw_kick, g_crack_fix, g_flatlog, g_crack_grow10, g_me_async;
+        g_cd_first_us, g_card_event_us, g_cd_ack_us, g_cd_legacy, g_me_snapshot, g_snap_at[2], g_sw8, g_tw_ge_on, g_rec_record, g_rec_play, g_bench_stage, g_draw_kick, g_crack_fix, g_flatlog, g_crack_grow10, g_me_async, g_swizzle;
     /* all values are integers (0/1 for switches) */
     static const struct { const char *name; int *var; } opts[] = {
         {"widescreen", &g_widescreen}, {"hires", &g_hires}, {"pgxp", &g_pgxp}, {"filter", &g_tex_filter},
@@ -67,7 +67,7 @@ static void load_settings(void)
         {"lr_shift", &g_lr_shift}, {"cd_period_us", &g_period_us}, {"cd_pause_us", &g_cd_pause_us},
         {"cd_seek_us", &g_cd_seek_us}, {"cd_first_us", &g_cd_first_us}, {"cd_ack_us", &g_cd_ack_us},
         {"cd_legacy", &g_cd_legacy}, {"snap_at1", &g_snap_at[0]}, {"snap_at2", &g_snap_at[1]},
-        {"me_snapshot", &g_me_snapshot}, {"log_prio", &g_log_prio}, {"sw8", &g_sw8}, {"tw_ge", &g_tw_ge_on}, {"bench_stage", &g_bench_stage}, {"draw_kick", &g_draw_kick}, {"crack_fix", &g_crack_fix}, {"flatlog", &g_flatlog}, {"crack_grow", &g_crack_grow10}, {"filter_inset", &g_crack_grow10}, {"me_async", &g_me_async}, {"record", &g_rec_record}, {"shot_at", &g_shot_at[0]}, {"shot_every", &g_shot_at[1]}, {"shot_max", &g_shot_max}, {"play", &g_rec_play},
+        {"me_snapshot", &g_me_snapshot}, {"log_prio", &g_log_prio}, {"sw8", &g_sw8}, {"tw_ge", &g_tw_ge_on}, {"bench_stage", &g_bench_stage}, {"draw_kick", &g_draw_kick}, {"crack_fix", &g_crack_fix}, {"flatlog", &g_flatlog}, {"crack_grow", &g_crack_grow10}, {"filter_inset", &g_crack_grow10}, {"me_async", &g_me_async}, {"swizzle", &g_swizzle}, {"record", &g_rec_record}, {"shot_at", &g_shot_at[0]}, {"shot_every", &g_shot_at[1]}, {"shot_max", &g_shot_max}, {"play", &g_rec_play},
         {"card_event_us", &g_card_event_us},
     };
     char path[300], line[64];
@@ -185,6 +185,7 @@ int main(int argc, char **argv)
     {   /* GPU emulation on the Media Engine (me.c): needs the 1x path with asynchronous presentation */
         extern int g_hires, g_gebench, g_gedump, g_async_present;
         if (g_gebench || g_gedump || !g_async_present) g_me_gpu = 0;
+        { extern int g_swizzle; if (g_me_gpu) g_swizzle = 0; }   /* the ME cannot reorder pages (system calls) */
         extern void ge_sync(void);
         ge_sync();
         me_gpu_start();

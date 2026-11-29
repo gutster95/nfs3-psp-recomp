@@ -149,7 +149,7 @@ static inline void vflush(void)
 #define sceGuGetMemory(n) (vflush(), sceGuGetMemory(n))
 #define sceGuFinish() (vflush(), sceGuFinish())
 extern int g_bench_stage;
-uint32_t g_memo_hits, g_memo_miss, g_clut_conv;
+uint32_t g_memo_hits, g_memo_miss, g_clut_conv, g_clut_loads4, g_clut_loads8, g_tex_changes;
 static int g_cur_fb = -1;             /* GE draw target: -1 PS1 VRAM, 0/1 hi-res frame buffers, 2 scaled present */
 static int g_scissor_is_width = 1;    /* sceGuScissor(x, y, w, h) semantics, checked at startup */
 uint32_t g_ge_prims, g_ge_sw_prims, g_ge_tex_uploads, g_ge_syncs, g_ge_pgxp;
@@ -621,6 +621,27 @@ static Slot *g_last_slot;
 
 void ge_note_read(int x, int y, int w, int h);
 
+/* Swizzled texture pages (settings.txt swizzle, default on): the GE fetches texels in 16-byte x 8-line blocks; in
+ * linear order each block takes 8 separate memory reads. In hi-res the GE's texture reads from main RAM competed
+ * with the CPU for the bus (race: untextured drawing ~10 fps faster with the same CPU work). The pages are copied
+ * rarely (tens per race), so the CPU reorders each one after its copy. */
+int g_swizzle = 1;
+static void swizzle_page(uint8_t *buf, int rb)
+{
+    static uint32_t tmp[65536 / 4] __attribute__((aligned(64)));
+    sceKernelDcacheWritebackInvalidateRange(buf, (unsigned)rb * 256);   /* the GE wrote it */
+    uint32_t *d = tmp;
+    for (int by = 0; by < 256; by += 8)
+        for (int bx = 0; bx < rb; bx += 16)
+            for (int r = 0; r < 8; r++) {
+                const uint32_t *q = (const uint32_t *)(buf + (by + r) * rb + bx);
+                d[0] = q[0]; d[1] = q[1]; d[2] = q[2]; d[3] = q[3];
+                d += 4;
+            }
+    memcpy(buf, tmp, (size_t)rb * 256);
+    sceKernelDcacheWritebackRange(buf, (unsigned)rb * 256);
+}
+
 static const uint8_t *tex_page(int depth, int tpx, int tpy)
 {
     ge_note_read(tpx, tpy, depth == 0 ? 64 : 128, 256);
@@ -650,6 +671,12 @@ static const uint8_t *tex_page(int depth, int tpx, int tpy)
         if (tpx + w > 1024) w = 1024 - tpx;
         sceGuCopyImage(GU_PSM_5551, tpx, tpy, w, 256, 1024, (void *)EDRAM, 0, 0, 64 * np, s->buf);
         sceGuTexSync();
+        if (g_swizzle) {   /* wait for the copy, then reorder the page into the GE's 16-byte x 8-line blocks */
+            g_sync_why = 2;
+            ge_sync();
+            ge_begin();
+            swizzle_page(s->buf, 128 * np);
+        }
         sceGuTexFlush();
         s->ver[0] = v0;
         s->ver[1] = v1;
@@ -795,8 +822,11 @@ static int tw_geom(int depth, int *lw, int *lh, int *off)
     if (!g_tw_ge_on) return 0;
     if (!tw_axis(g_rs.tw_mask_x, g_rs.tw_off_x, lw, &ox) || !tw_axis(g_rs.tw_mask_y, g_rs.tw_off_y, lh, &oy)) return 0;
     if (*lw < 4 || *lh < 4) return 0;               /* tiny tiles: software (keeps the GE on sizes >= 16) */
-    *off = oy * (depth ? 256 : 128) + (depth ? ox : ox / 2);
-    return (*off & 15) == 0;
+    int rb = depth ? 256 : 128, oxb = depth ? ox : ox / 2;
+    if (oxb & 15) return 0;
+    /* tile origin in the page: linear, or in swizzled 16-byte x 8-line blocks (oy is a multiple of 8) */
+    *off = g_swizzle ? (oy / 8) * rb * 8 + (oxb / 16) * 128 : oy * rb + oxb;
+    return 1;
 }
 uint32_t g_tw_ge;   /* primitives with a texture window drawn by the GE (statistics) */
 
@@ -812,6 +842,7 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
         cmd(0xB1, ((uint32_t)(uintptr_t)cl >> 8) & 0xF0000);
         cmd(0xC4, depth ? 32 : 2);
         S.clut = cl;
+        if (depth) g_clut_loads8++; else g_clut_loads4++;
     }
     int lw = 8, lh = 8, off = 0;
     if ((g_rs.tw_mask_x || g_rs.tw_mask_y) && tw_geom(depth, &lw, &lh, &off)) {
@@ -825,9 +856,10 @@ static void setup_texture_full(int depth, int page, uint32_t clut)
          * NFS3 sorts by depth, not by texture); the mode only when the format changes */
         uint32_t tp = (uint32_t)(uintptr_t)(buf + off);
         if ((S.tex_psm & 3) != depth || S.tex_psm < 0) {
-            cmd(0xC2, 0);                                  /* mode: no mipmaps, no swizzle */
+            cmd(0xC2, g_swizzle ? 1 : 0);                  /* mode: no mipmaps, swizzled pages (tex_page) */
             cmd(0xC3, depth ? GU_PSM_T8 : GU_PSM_T4);
         }
+        g_tex_changes++;
         cmd(0xA0, tp & 0xFFFFFF);
         cmd(0xA8, ((tp >> 8) & 0xF0000) | 256);
         cmd(0xB8, ((uint32_t)lh << 8) | (uint32_t)lw);
@@ -1269,43 +1301,42 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
                 set_scissor(sx0, sy0, sx1, sy1);
             }
         }
+        /* One pass over the vertices in local variables, each output vertex written once: hv lies in uncached eDRAM,
+         * and reading it back (UV centre, filter size test) cost ~4 fps in races. */
+        float lx[4], ly[4];
+        float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        int su = 0, sv = 0;
         for (int i = 0; i < n; i++) {
-            hv[i].u = (float)v[i].u;
-            hv[i].v = (float)v[i].v;
-            hv[i].c = v[i].c;
-            hv[i].x = is3d ? map_x3(f, v[i].x) : hk != 0 ? hb + ((float)v[i].x - ha) * hk : map_x(f, v[i].x);
-            hv[i].y = map_y(f, v[i].y);
-            hv[i].z = 0;
+            float x = is3d ? map_x3(f, v[i].x) : hk != 0 ? hb + ((float)v[i].x - ha) * hk : map_x(f, v[i].x);
+            float y = map_y(f, v[i].y);
+            lx[i] = x; ly[i] = y;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+            su += v[i].u; sv += v[i].v;
         }
-        /* Textured polygons: UVs move half a texel towards the polygon's UV centre. The PS1 never draws the right
-         * and bottom edges, so the texels at the maximum u / v are not part of the picture - in the hi-res pass the
-         * GE samples them at edge pixels: the neighbouring texture's border (black or white) showed as dotted lines
-         * along road polygon edges and as dashed lines across flat far road rows. */
         /* Bilinear filtering (settings.txt / menu "filter"): opaque textured primitives of 3D pictures, not the race
-         * HUD's list and not 2D screens (text, menus stay sharp), not semi-transparent ones (their STP alpha tests
-         * need exact texel alpha). Filtered samples reach half a texel further: the UV inset grows to one texel. */
+         * HUD's list, not 2D screens (text, menus stay sharp), not semi-transparent ones (their STP alpha tests need
+         * exact texel alpha), not CLUTs with transparent entries (their black blended into the edges), not slivers
+         * under 3 PSP pixels (far road rows mixed in the next texture row). */
         extern int g_walk_hud;
-        /* not with a CLUT that has transparent entries: filtering blended their black into the edges (dark dots) */
-        int filt = g_tex_filter && tex && !semi && !g_walk_hud && f->n3d_last >= 32 && !g_clut_transparent;
-        if (filt) {   /* not slivers under 3 PSP pixels (far road rows): filtering mixed in the next texture row */
-            float y0 = hv[0].y, y1 = hv[0].y, x0 = hv[0].x, x1 = hv[0].x;
-            for (int i = 1; i < n; i++) {
-                if (hv[i].y < y0) y0 = hv[i].y;
-                if (hv[i].y > y1) y1 = hv[i].y;
-                if (hv[i].x < x0) x0 = hv[i].x;
-                if (hv[i].x > x1) x1 = hv[i].x;
-            }
-            if (y1 - y0 < 3.0f || x1 - x0 < 3.0f) filt = 0;
-        }
-        if (tex && prim == GU_TRIANGLE_STRIP) {
-            float cu = 0, cv = 0, in = filt ? g_filter_inset : 0.5f;
-            for (int i = 0; i < n; i++) { cu += hv[i].u; cv += hv[i].v; }
-            cu /= (float)n; cv /= (float)n;
+        int filt = g_tex_filter && tex && !semi && !g_walk_hud && f->n3d_last >= 32 && !g_clut_transparent &&
+                   y1 - y0 >= 3.0f && x1 - x0 >= 3.0f;
+        if (g_bench_stage == 21) filt = 0;
+        /* Textured polygons: UVs move towards the polygon's UV centre - half a texel, one and a half when filtered.
+         * The PS1 never draws the right and bottom edges, so the texels at the maximum u / v are not part of the
+         * picture; the GE sampled them at edge pixels (the neighbouring texture's border: dotted / dashed lines). */
+        if (tex && prim == GU_TRIANGLE_STRIP && g_bench_stage != 21) {
+            float inv = n == 4 ? 0.25f : n == 3 ? (1.0f / 3.0f) : 1.0f / (float)n;
+            float cu = (float)su * inv, cv = (float)sv * inv, in = filt ? g_filter_inset : 0.5f;
             for (int i = 0; i < n; i++) {
-                float du = cu - hv[i].u, dv = cv - hv[i].v;
-                hv[i].u += du > in ? in : du < -in ? -in : du;
-                hv[i].v += dv > in ? in : dv < -in ? -in : dv;
+                float u = (float)v[i].u, w = (float)v[i].v, du = cu - u, dv = cv - w;
+                hv[i] = (FVtx){u + (du > in ? in : du < -in ? -in : du), w + (dv > in ? in : dv < -in ? -in : dv),
+                               v[i].c, lx[i], ly[i], 0};
             }
+        } else {
+            for (int i = 0; i < n; i++) hv[i] = (FVtx){(float)v[i].u, (float)v[i].v, v[i].c, lx[i], ly[i], 0};
         }
         set_filter(filt);
         if (g_bench_stage == 17) { check_list(); return; }
@@ -1403,7 +1434,9 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     if (fk >= 0) prepare_frame(fk);
     int ph = g_phase;
     g_phase = PH_GE_TEX;
+    if (g_bench_stage == 19) tex = 0;   /* benchmark: untextured (texture fetch cost of the GE) */
     if (tex) { setup_texture(depth, page, clut); set_tfx(raw); }
+    if (g_bench_stage == 20) tex = 0;   /* benchmark: texture set up, drawn untextured */
     set_tex(tex);
     if (g_bench_stage == 4 || (g_bench_stage >= 7 && g_bench_stage <= 9)) { check_list(); return; }
     g_phase = PH_GE_DRAW;

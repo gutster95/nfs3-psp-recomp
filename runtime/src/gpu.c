@@ -485,6 +485,10 @@ stats:
                 extern uint32_t g_memo_hits, g_memo_miss, g_clut_conv;
                 logf_("texture setup: memo %u hits %u misses, %u CLUT conversions\n", (unsigned)g_memo_hits,
                       (unsigned)g_memo_miss, (unsigned)g_clut_conv);
+                extern uint32_t g_clut_loads4, g_clut_loads8, g_tex_changes;
+                logf_("texture state: %u CLUT loads (4-bit), %u (8-bit), %u texture changes\n", (unsigned)g_clut_loads4,
+                      (unsigned)g_clut_loads8, (unsigned)g_tex_changes);
+                g_clut_loads4 = g_clut_loads8 = g_tex_changes = 0;
                 g_memo_hits = g_memo_miss = g_clut_conv = 0;
             }
             extern uint32_t g_hr_on_shown, g_hr_noframe, g_hr_ok, g_tb_moves;
