@@ -76,9 +76,11 @@ extern int gu_curr_context;
 static GuListPriv g_me_list;
 static int g_fps_value = -1;
 static uint32_t g_me_req;                  /* last request handed to the main CPU */
+int g_me_cached = 0;   /* settings.txt me_cached=1 (untested on hardware): on the ME, display lists and vertices written through its cache
+                        * and written back once per list (0: uncached stores, as before) */
 static void me_list_start(void *buf)
 {
-    g_me_list.start = g_me_list.current = (unsigned int *)((uintptr_t)buf | 0x40000000u);
+    g_me_list.start = g_me_list.current = (unsigned int *)((uintptr_t)buf | (g_me_cached ? 0 : 0x40000000u));
     g_me_list.parent_context = 0;
     gu_list = &g_me_list;
     gu_curr_context = 2;                   /* GU_SEND: sceGuDrawArray/GetMemory make no stall-update calls */
@@ -87,6 +89,11 @@ static void me_list_end(void)
 {
     *gu_list->current++ = 0x0F000000u;     /* FINISH */
     *gu_list->current++ = 0x0C000000u;     /* END */
+    if (g_me_cached) {                     /* the list and its vertices to RAM before the GE reads them */
+        extern void vflush_me(void);
+        vflush_me();
+        me_dcache_wb_range(g_me_list.start, (uint32_t)((uintptr_t)g_me_list.current - (uintptr_t)g_me_list.start));
+    }
 }
 static inline int inflight_done(void)
 {
@@ -137,8 +144,18 @@ static inline void *valloc_v(int bytes)
     g_vtop += ((uint32_t)bytes + 15) & ~15u;
     return p;
 }
+/* ME: write back the vertices written since the last write-back (the ring may have wrapped to its start) */
+void vflush_me(void)
+{
+    if (g_varena_uncached || g_vtop == g_vflushed) return;
+    uint32_t a = g_vflushed & ~63u;
+    if (g_vtop > g_vflushed) me_dcache_wb_range(g_varena + a, g_vtop - a);
+    else { me_dcache_wb_range(g_varena + a, g_varena_size - a); me_dcache_wb_range(g_varena, g_vtop); }
+    g_vflushed = g_vtop;
+}
 static inline void vflush(void)
 {
+    if (me_on_me()) { vflush_me(); return; }
     if (!g_varena_uncached && !g_varena_edram && g_vtop > g_vflushed) {
         uint32_t a = g_vflushed & ~63u;
         sceKernelDcacheWritebackRange(g_varena + a, g_vtop - a);
@@ -2114,7 +2131,7 @@ void ge_init(void)
     }
     sceKernelDcacheWritebackInvalidateRange(g_clut_arena, sizeof g_clut_arena);
     extern int g_me_gpu;
-    if (g_me_gpu) { g_varena_edram = 0; g_varena_uncached = 1; g_varena_size = VARENA; }   /* the ME cannot reach eDRAM */
+    if (g_me_gpu) { g_varena_edram = 0; g_varena_uncached = !g_me_cached; g_varena_size = VARENA; }   /* no eDRAM on the ME */
     g_async = g_async_present && (g_varena_edram || g_me_gpu) && !g_hires;
     if (g_async) {                 /* display buffer 2 is unused at 1x: vertex ring from there to the end of eDRAM */
         if (g_varena_edram) { g_varena_eoff = FB_OFF(2); g_varena_size = 0x200000u - FB_OFF(2); }

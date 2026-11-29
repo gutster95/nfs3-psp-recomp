@@ -317,3 +317,11 @@
 - Menu settings in the ME data block (widescreen, filter, fps) are set through the ME (me_set_setting / CMD_SET).
 - me_ahead (default 2): display lists the game may run ahead of the ME. me pacing statistics: vblanks between
   swaps and present->swap latency. Gas script, ME, 16:9 (non-PGO): ~59 fps, 1 vblank between swaps.
+
+## 2026-11-29 - Real play with the ME; ME profile
+- User race with ME (PGO): 50.4 fps avg (no ME 42.8); 43% of windows at 55-60, dips to ~30 where scenes have ~1300
+  prims per picture (vs ~700). Throughput ~45k prims/s in both cases; the game waits on the ME (back-pressure).
+- ME phase profile (gas script, -DNFS3_ME_PROF): draw emit 33-41%, tex setup 12-14%, prim decode 11-13%, idle 26-35%.
+- me_cached=1 (opt-in, untested on hardware): the ME writes display lists and vertices through its cache and writes
+  them back per list (vflush_me / me_list_end) instead of uncached stores.
+- data/bench/rec-user-race.txt: the user's input recording (menus + a real race) as the new benchmark.
