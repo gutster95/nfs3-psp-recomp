@@ -67,7 +67,7 @@ static void load_settings(void)
         {"lr_shift", &g_lr_shift}, {"cd_period_us", &g_period_us}, {"cd_pause_us", &g_cd_pause_us},
         {"cd_seek_us", &g_cd_seek_us}, {"cd_first_us", &g_cd_first_us}, {"cd_ack_us", &g_cd_ack_us},
         {"cd_legacy", &g_cd_legacy}, {"snap_at1", &g_snap_at[0]}, {"snap_at2", &g_snap_at[1]},
-        {"me_snapshot", &g_me_snapshot}, {"log_prio", &g_log_prio}, {"sw8", &g_sw8}, {"tw_ge", &g_tw_ge_on}, {"bench_stage", &g_bench_stage}, {"draw_kick", &g_draw_kick}, {"crack_fix", &g_crack_fix}, {"flatlog", &g_flatlog}, {"crack_grow", &g_crack_grow10}, {"record", &g_rec_record}, {"shot_at", &g_shot_at[0]}, {"shot_every", &g_shot_at[1]}, {"shot_max", &g_shot_max}, {"play", &g_rec_play},
+        {"me_snapshot", &g_me_snapshot}, {"log_prio", &g_log_prio}, {"sw8", &g_sw8}, {"tw_ge", &g_tw_ge_on}, {"bench_stage", &g_bench_stage}, {"draw_kick", &g_draw_kick}, {"crack_fix", &g_crack_fix}, {"flatlog", &g_flatlog}, {"crack_grow", &g_crack_grow10}, {"filter_inset", &g_crack_grow10}, {"record", &g_rec_record}, {"shot_at", &g_shot_at[0]}, {"shot_every", &g_shot_at[1]}, {"shot_max", &g_shot_max}, {"play", &g_rec_play},
         {"card_event_us", &g_card_event_us},
     };
     char path[300], line[64];
@@ -83,7 +83,7 @@ static void load_settings(void)
         }
         fclose(f);
     }
-    { extern float g_crack_grow; if (g_crack_grow10 > 0) g_crack_grow = (float)g_crack_grow10 / 10.0f; }
+    { extern float g_filter_inset; if (g_crack_grow10 > 0) g_filter_inset = (float)g_crack_grow10 / 10.0f; }
     logf_("settings: widescreen %d hires %d pgxp %d filter %d\n", g_widescreen, g_hires, g_pgxp, g_tex_filter);
 }
 

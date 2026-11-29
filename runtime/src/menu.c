@@ -10,17 +10,17 @@
 #include "rt.h"
 #include "game.h"
 
-extern int g_show_fps, g_lr_shift, g_widescreen;
+extern int g_show_fps, g_lr_shift, g_widescreen, g_tex_filter;
 extern volatile int g_spu_paused;
 
 #define COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT)
 
-enum { M_WS, M_FPS, M_LR, M_CLOSE, M_COUNT };
+enum { M_WS, M_FLT, M_FPS, M_LR, M_CLOSE, M_COUNT };
 
 /* Only the menu's own keys are rewritten; every other line of settings.txt (test options) is kept. */
 static void save_settings(void)
 {
-    static const char *const KEYS[] = {"widescreen", "fps", "lr_shift"};
+    static const char *const KEYS[] = {"widescreen", "filter", "fps", "lr_shift"};
     char path[300], keep[2048] = "", line[256];
     snprintf(path, sizeof path, "%ssettings.txt", g_basedir);
     FILE *f = fopen(path, "r");
@@ -42,6 +42,7 @@ static void save_settings(void)
     f = fopen(path, "w");
     if (!f) { logf_("menu: cannot write %s\n", path); return; }
     fputs(keep, f);
+    fprintf(f, "filter=%d\n", g_tex_filter);
     fprintf(f, "widescreen=%d\nfps=%d\nlr_shift=%d\n", g_widescreen, g_show_fps, g_lr_shift);
     fclose(f);
     logf_("menu: settings saved (fps %d, lr_shift %d)\n", g_show_fps, g_lr_shift);
@@ -50,6 +51,7 @@ static void save_settings(void)
 static void toggle(int item)
 {
     switch (item) {
+    case M_FLT: g_tex_filter ^= 1; break;
     case M_WS: { extern void ge_picture_changed(void); g_widescreen ^= 1; ge_picture_changed(); break; }
     case M_FPS: g_show_fps ^= 1; break;
     case M_LR: g_lr_shift ^= 1; break;
@@ -59,11 +61,12 @@ static void toggle(int item)
 static void draw(uint32_t *base, int sel)
 {
     char v[M_COUNT][40];
+    snprintf(v[M_FLT], 40, "%s", g_tex_filter ? "smooth" : "sharp");
     snprintf(v[M_WS], 40, "%s", g_widescreen ? "16:9" : "4:3");
     snprintf(v[M_FPS], 40, "%s", g_show_fps ? "on" : "off");
     snprintf(v[M_LR], 40, "%s", g_lr_shift ? "L2 / R2" : "L1 / R1");
     v[M_CLOSE][0] = 0;
-    static const char *const NAMES[M_COUNT] = {"Picture", "FPS / CPU counter", "L / R buttons", "Close and save"};
+    static const char *const NAMES[M_COUNT] = {"Picture", "Texture filter", "FPS / CPU counter", "L / R buttons", "Close and save"};
     pspDebugScreenSetBase(base);
     pspDebugScreenSetBackColor(0xFF301000);
     pspDebugScreenSetTextColor(0xFFFFFFFF);

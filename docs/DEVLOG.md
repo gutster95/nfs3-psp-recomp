@@ -274,3 +274,9 @@
   measured with build/holes.py) but texture sampling: the GE samples the texels at the maximum u / v that the PS1
   never draws (right/bottom edges excluded) - the neighbouring texture's border. Hi-res polygons use float UVs
   (FVtx) moved half a texel towards the polygon's UV centre. The grow code was removed.
+- Texture filtering (settings filter=1, default; menu "Texture filter smooth/sharp"): bilinear for opaque textured
+  primitives of 3D pictures in the hi-res pass - not the race HUD's list, not 2D screens, not semi-transparent
+  primitives (exact STP alpha), not CLUTs with transparent entries (black fringes), not slivers under 3 PSP pixels
+  (far road rows mixed in the next texture row). UV inset 1.5 texels when filtered (filter_inset=<tenths>).
+  PPSSPP still shows some half-dark dots along road polygon edges with filtering (exactly half the brightness;
+  not changed by the inset) - to check on the real PSP.

@@ -922,7 +922,8 @@ static inline uint32_t xy_hash(uint32_t k) { return (k * 0x9E3779B1u) >> 19; }
 /* Precise data per projected vertex (PGXP-style): sub-pixel screen position and view depth, used to draw 3D
  * primitives perspective-correct and without the integer jitter of PS1 coordinates. */
 int g_pgxp = 0;          /* perspective-correct, sub-pixel 3D in the hi-res pass */
-int g_tex_filter = 1;    /* bilinear filtering of opaque 3D textures in the hi-res pass */
+float g_filter_inset = 1.5f;   /* texels (settings.txt filter_inset=<tenths>) */
+int g_tex_filter = 1;    /* bilinear filtering of opaque 3D textures in the hi-res pass (settings / menu "filter") */
 
 void ge_mark_3d_precise(uint32_t xy, float x, float y, float z)
 {
@@ -1160,7 +1161,7 @@ static void passes(int prim, int fmt, int n, const void *gv, int tex, int semi, 
 {
     if (!semi) {
         set_blend(-1);
-        set_atest(tex ? 1 : 0);
+        set_atest(!tex ? 0 : S.filter ? 4 : 1);   /* filtered: transparent texels fade, cut at alpha 0x30 */
         draw_array(prim, fmt, n, gv);
     } else if (!tex) {
         set_blend(mode);
@@ -1280,17 +1281,33 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
          * and bottom edges, so the texels at the maximum u / v are not part of the picture - in the hi-res pass the
          * GE samples them at edge pixels: the neighbouring texture's border (black or white) showed as dotted lines
          * along road polygon edges and as dashed lines across flat far road rows. */
+        /* Bilinear filtering (settings.txt / menu "filter"): opaque textured primitives of 3D pictures, not the race
+         * HUD's list and not 2D screens (text, menus stay sharp), not semi-transparent ones (their STP alpha tests
+         * need exact texel alpha). Filtered samples reach half a texel further: the UV inset grows to one texel. */
+        extern int g_walk_hud;
+        /* not with a CLUT that has transparent entries: filtering blended their black into the edges (dark dots) */
+        int filt = g_tex_filter && tex && !semi && !g_walk_hud && f->n3d_last >= 32 && !g_clut_transparent;
+        if (filt) {   /* not slivers under 3 PSP pixels (far road rows): filtering mixed in the next texture row */
+            float y0 = hv[0].y, y1 = hv[0].y, x0 = hv[0].x, x1 = hv[0].x;
+            for (int i = 1; i < n; i++) {
+                if (hv[i].y < y0) y0 = hv[i].y;
+                if (hv[i].y > y1) y1 = hv[i].y;
+                if (hv[i].x < x0) x0 = hv[i].x;
+                if (hv[i].x > x1) x1 = hv[i].x;
+            }
+            if (y1 - y0 < 3.0f || x1 - x0 < 3.0f) filt = 0;
+        }
         if (tex && prim == GU_TRIANGLE_STRIP) {
-            float cu = 0, cv = 0;
+            float cu = 0, cv = 0, in = filt ? g_filter_inset : 0.5f;
             for (int i = 0; i < n; i++) { cu += hv[i].u; cv += hv[i].v; }
             cu /= (float)n; cv /= (float)n;
             for (int i = 0; i < n; i++) {
                 float du = cu - hv[i].u, dv = cv - hv[i].v;
-                hv[i].u += du > 0.5f ? 0.5f : du < -0.5f ? -0.5f : du;
-                hv[i].v += dv > 0.5f ? 0.5f : dv < -0.5f ? -0.5f : dv;
+                hv[i].u += du > in ? in : du < -in ? -in : du;
+                hv[i].v += dv > in ? in : dv < -in ? -in : dv;
             }
         }
-        set_filter(0);
+        set_filter(filt);
         if (g_bench_stage == 17) { check_list(); return; }
         passes(prim, FFMT, n, hv, tex, semi, mode);
         if (g_bench_stage == 18) return;
