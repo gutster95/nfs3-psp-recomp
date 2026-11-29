@@ -905,6 +905,8 @@ typedef struct { uint16_t u, v; uint32_t c; float x, y, z; } HVtx;
 typedef struct { float u, v; uint32_t c; float x, y, z; } PVtx;
 #define PFMT (GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D)
 #define HFMT (GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D)
+typedef struct { float u, v; uint32_t c; float x, y, z; } FVtx;   /* hi-res primitives: sub-texel UVs */
+#define FFMT (GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D)
 
 static inline float map_x(const Frame *f, float x) { return f->ox2 + x * f->kx2; }
 static inline float map_x3(const Frame *f, float x) { return f->ox3 + x * f->kx3; }
@@ -1174,7 +1176,9 @@ static void passes(int prim, int fmt, int n, const void *gv, int tex, int semi, 
     }
 }
 
-int g_crack_fix = 1;   /* settings.txt crack_fix=0: hi-res polygons exactly as mapped */
+int g_flatlog;   /* settings.txt flatlog=<vblank>: log flat wide primitives (debug) */
+int g_crack_fix = 1;
+float g_crack_grow = 0.8f;   /* PSP pixels (settings.txt crack_grow=<tenths>) */   /* settings.txt crack_fix=0: hi-res polygons exactly as mapped */
 /* vis1: visible in the PS1 drawing area; fk: hi-res frame or -1 */
 static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, int vis1, int fk, int is3d_any,
                  const int *xyj)
@@ -1244,7 +1248,7 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
                 return;
             }
         }
-        HVtx *hv = valloc_v(n * (int)sizeof(HVtx));
+        FVtx *hv = valloc_v(n * (int)sizeof(FVtx));
         /* 16:9: 2D primitives keep 4:3 proportions (hud_map) */
         float hk = 0, ha = 0, hb = 0;
         if (!is3d && g_widescreen) {
@@ -1265,28 +1269,30 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
             }
         }
         for (int i = 0; i < n; i++) {
-            hv[i].u = v[i].u;
-            hv[i].v = v[i].v;
+            hv[i].u = (float)v[i].u;
+            hv[i].v = (float)v[i].v;
             hv[i].c = v[i].c;
             hv[i].x = is3d ? map_x3(f, v[i].x) : hk != 0 ? hb + ((float)v[i].x - ha) * hk : map_x(f, v[i].x);
             hv[i].y = map_y(f, v[i].y);
             hv[i].z = 0;
         }
-        /* Opaque 3D polygons grow by ~0.4 PSP pixels away from their centre: NFS3's road is subdivided with
-         * vertices on neighbouring edges (T-junctions); closed at 320x240, the seams showed as thin black lines at
-         * the PSP resolution. Semi-transparent ones stay exact (the overlap would blend twice). */
-        if (g_crack_fix && is3d_any && !semi && prim == GU_TRIANGLE_STRIP) {
-            float cx = 0, cy = 0;
-            for (int i = 0; i < n; i++) { cx += hv[i].x; cy += hv[i].y; }
-            cx /= (float)n; cy /= (float)n;
+        /* Textured polygons: UVs move half a texel towards the polygon's UV centre. The PS1 never draws the right
+         * and bottom edges, so the texels at the maximum u / v are not part of the picture - in the hi-res pass the
+         * GE samples them at edge pixels: the neighbouring texture's border (black or white) showed as dotted lines
+         * along road polygon edges and as dashed lines across flat far road rows. */
+        if (tex && prim == GU_TRIANGLE_STRIP) {
+            float cu = 0, cv = 0;
+            for (int i = 0; i < n; i++) { cu += hv[i].u; cv += hv[i].v; }
+            cu /= (float)n; cv /= (float)n;
             for (int i = 0; i < n; i++) {
-                hv[i].x += hv[i].x > cx ? 0.4f : hv[i].x < cx ? -0.4f : 0.0f;
-                hv[i].y += hv[i].y > cy ? 0.4f : hv[i].y < cy ? -0.4f : 0.0f;
+                float du = cu - hv[i].u, dv = cv - hv[i].v;
+                hv[i].u += du > 0.5f ? 0.5f : du < -0.5f ? -0.5f : du;
+                hv[i].v += dv > 0.5f ? 0.5f : dv < -0.5f ? -0.5f : dv;
             }
         }
         set_filter(0);
         if (g_bench_stage == 17) { check_list(); return; }
-        passes(prim, HFMT, n, hv, tex, semi, mode);
+        passes(prim, FFMT, n, hv, tex, semi, mode);
         if (g_bench_stage == 18) return;
     }
     g_ge_prims++;
@@ -1325,6 +1331,17 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
                    int semi, int mode, void (*sw)(const uint32_t *), const uint32_t *w, int is3d, const int *xyj)
 {
     if (too_big(box)) return;
+    {   /* debug: flat wide primitives (thin dashed lines on the road in hi-res) */
+        extern int g_flatlog;
+        static int nfl;
+        if (g_flatlog && nfl < 300 && ME_UC(g_vblank_count) >= (uint32_t)g_flatlog && box[3] - box[1] <= 1 &&
+            box[2] - box[0] >= 16) {
+            nfl++;
+            logf_("flat: vb %u prim %d n %d box %d,%d-%d,%d tex %d semi %d op %08x %08x %08x %08x %08x %08x\n",
+                  (unsigned)g_vblank_count, prim, n, box[0], box[1], box[2], box[3], tex, semi, w[0], w[1], w[2], w[3],
+                  w[4], w[5]);
+        }
+    }
     int vis1 = clip_box(box);
     if (!vis1) return;
     int fk = frame_of(g_rs.clip_x0, g_rs.clip_y0);
