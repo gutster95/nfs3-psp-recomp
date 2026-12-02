@@ -3,7 +3,7 @@ III: Hot Pursuit disc into a native PSP version and can install it straight onto
 
     python converter/server.py          (or the start scripts convert.sh / convert.command / convert.bat)
 
-Steps: the user picks one or two disc images (.cue, .bin or .bin.ecm; USA and/or Europe) with the system's file
+Steps: the user picks the disc image (.cue, .bin or .bin.ecm; USA or Europe) with the system's file
 dialog -> identify them by their game code (SHA-1 of EXE + FRONT.BIN, profiles.identify) -> extract the file system ->
 recompile the game code (python -m nfs3psp recomp) -> convert the data (python -m nfs3psp pack) -> compile for the PSP
 with the pspdev toolchain (scripts/build_psp.py) -> output/PSP/GAME/<folder of the edition> -> optionally install onto

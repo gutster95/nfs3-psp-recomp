@@ -172,7 +172,7 @@
   <div class="sec"><span class="num"><b>1</b></span>Your disc</div>
   <p class="note">Pick the disc image: <code>.cue</code>, <code>.bin</code> or <code>.bin.ecm</code> (the files are only
     read, never changed). It is checked at once. Supported: the USA version (SLUS-00620) and the European version
-    (SLES-01154, English, French, German, Spanish, Italian, Swedish). With both, each gets its own PSP folder and save
+    (SLES-01154, English, French, German, Spanish, Italian, Swedish). Each version gets its own PSP folder and save
     data (<code>NFS3PSP</code>, <code>NFS3PSPEU</code>).</p>
   <p class="note" id="pickMsg"></p>
   <div class="cards">
@@ -182,16 +182,6 @@
       <div class="pathrow">
         <input type="text" id="path-a" placeholder="Path of the .cue / .bin / .bin.ecm">
         <button class="btn small" id="pick-a">Choose...</button>
-      </div>
-      <div class="state"><span class="dot"></span><span class="txt">No disc chosen</span></div>
-      <div class="bar"><i></i></div>
-    </div>
-    <div class="card" id="card-b">
-      <button class="x" data-w="b" title="Remove">&#x2715;</button>
-      <h3>Second version</h3><div class="tag">Optional: the other region's disc</div>
-      <div class="pathrow">
-        <input type="text" id="path-b" placeholder="Path of the .cue / .bin / .bin.ecm">
-        <button class="btn small" id="pick-b">Choose...</button>
       </div>
       <div class="state"><span class="dot"></span><span class="txt">No disc chosen</span></div>
       <div class="bar"><i></i></div>
@@ -214,7 +204,7 @@
   <div class="status" id="tool"><span class="dot"></span><span class="txt">Checking...</span></div>
 
   <div class="sec"><span class="num"><b>4</b></span>Convert</div>
-  <p class="note">Takes a few minutes per disc and needs ~2 GB of free space while it runs.</p>
+  <p class="note">Takes a few minutes and needs ~2 GB of free space while it runs.</p>
   <div class="row">
     <button class="btn big red" id="go" disabled>Start conversion</button>
     <button class="btn small" id="installOnly" disabled title="Copy the last conversion onto the PSP">Install on PSP only</button>
@@ -237,13 +227,12 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SLOTS = ["a", "b"];
+const SLOTS = ["a"];
 const PART = { verify: "Check", extract: "Read", recomp: "Recompile", pack: "Pack data" };
-let verified = {}, slot = { a: null, b: null }, toolOk = false, built = [], polling = null, last = {};
-function slotCount() { return SLOTS.filter((w) => slot[w]).length; }
+let verified = {}, slot = { a: null }, toolOk = false, built = [], polling = null, last = {};
 function stepName(id) {
   const m = /^(verify|extract|recomp|pack)-(\d)$/.exec(id);
-  if (m) return PART[m[1]] + (slotCount() > 1 ? " disc " + m[2] : " disc");
+  if (m) return PART[m[1]] + " disc";
   return { toolchain: "PSP toolchain", compile: "Compile for PSP", folder: "Build PSP folder", install: "Install on PSP" }[id] || id;
 }
 
@@ -265,14 +254,9 @@ async function setPath(which, path) {
   poll();
 }
 
-// the second slot holds the same version as the first
-function dup(which) {
-  const v = verified[slot[which]], w = verified[slot.a];
-  return !!(which === "b" && v && v.ok && w && w.ok && v.edition === w.edition);
-}
 function good(which) {
   const v = verified[slot[which]];
-  return !!(slot[which] && v && v.ok && !dup(which));
+  return !!(slot[which] && v && v.ok);
 }
 
 function card(which) {
@@ -282,8 +266,6 @@ function card(which) {
   if (v && v.ok === undefined) {
     c.classList.add("busy"); pct = v.progress || 0;
     txt = (v.step || "Checking") + "... " + Math.round(pct * 100) + "%";
-  } else if (v && v.ok && dup(which)) {
-    c.classList.add("bad"); pct = 1; txt = "Same version as the first disc";
   } else if (v && v.ok) {
     c.classList.add("ok"); pct = 1; txt = "Verified: " + v.name + " -> PSP/GAME/" + v.folder;
   } else if (v) {
