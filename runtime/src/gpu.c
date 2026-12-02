@@ -238,6 +238,14 @@ static void exec(const uint32_t *f)
         int w = f[3] & 0x3FF, h = (f[3] >> 16) & 0x1FF;
         if (!w) w = 1024;
         if (!h) h = 512;
+        {   /* settings.txt copylog=<vblank>: log VRAM copies from then on (debug) */
+            extern int g_copylog;
+            static int nc;
+            if (g_copylog && nc < 200 && ME_UC(g_vblank_count) >= (uint32_t)g_copylog) {
+                nc++;
+                logf_("copy: vb %u %d,%d -> %d,%d %dx%d\n", (unsigned)ME_UC(g_vblank_count), sx, sy, dx, dy, w, h);
+            }
+        }
         ge_note_read(sx, sy, w, h);
         if (ge_copy(sx, sy, dx, dy, w, h)) return;
         g_sync_why = 4;

@@ -50,7 +50,7 @@ pauses while it is open; closing it saves the settings.
 
 | Option | |
 |---|---|
-| Picture | **16:9** (the 3D view is widened, the HUD keeps its shape) or **4:3** |
+| Picture | **16:9** (the 3D view is widened, the HUD moves out to the edges) or **4:3** |
 | Texture filter | **smooth** (bilinear filtering on 3D textures) or **sharp** |
 | FPS / CPU counter | frame rate and CPU load in the corner |
 | L / R buttons | which shoulder buttons act as the PS1's L1/R1 |
@@ -60,7 +60,7 @@ pauses while it is open; closing it saves the settings.
 
 - Native code on the PSP, rendered at the PSP's resolution (480x272) instead of a scaled 320x240 picture.
 - Real 16:9: the camera sees more to the sides, the track renderer's culling is widened so nothing pops in at the
-  edges, the HUD stays in 4:3 proportions.
+  edges, the HUD keeps its proportions and sits at the screen edges.
 - Bilinear texture filtering on the 3D scene (text and menus stay sharp).
 - No CD drive: the disc is converted into a data pack on the memory stick; loading is fast and silent.
 - Saves go to normal PSP save data.
@@ -80,7 +80,6 @@ coprocessor, so the PS1's GTE math runs in software, and every PS1 primitive bec
 
 ## Known issues
 
-- Europe, 16:9: in a long pause the picture sometimes switches to 4:3 with black side bars.
 - Heavy race scenes drop to ~30 fps.
 - The Media Engine mode is new; if you see flicker or tearing, switch it off in the settings menu.
 - PSP-1000 (32 MB) untested.

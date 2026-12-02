@@ -386,3 +386,20 @@
 - Known (EU, 16:9): in a long pause the picture switches to 4:3 with black side bands now and then - the paused
   pictures have no GTE projections and count as 2D screens (WIDE_2D_SCREEN). The US pause stayed 16:9 in the same
   test. To investigate.
+
+## 2026-12-02 - 16:9 HUD at the edges, pause screen
+- User test: the race HUD stayed in the centre 4:3 area, the pause screen flickered, thin dark lines on the road.
+- HUD (race HUD ordering table only): elements keep their 4:3 size and move out by zones - left part of the PS1
+  picture (lap times) 60 PSP pixels left, right part (minimap, position) 60 right, the middle (speed, gear, pause
+  menu, messages) stays. Primitives in a small drawing area of their own (minimap) take that area's zone; over 90%
+  of the width (fades, pause darkening) stretched. No WIDE_2D_SCREEN special case any more.
+- Pause flicker (PPSSPP, user recording + START): when pausing, NFS3 copies one frame into the other (op 0x80,
+  320x240) and then only draws the pause panel. The port mirrored the PS1 VRAM copy, which held a stale 1x picture
+  (the 1x pass is off), into the hi-res buffer, and the next picture of a frame counted the last race picture's GTE
+  projections and moved to the third buffer (an older picture): the two buffers alternated. Now a frame-to-frame
+  copy copies the PSP picture (GE copy between the display buffers) and resets both frames' projection marks;
+  16:9 bands for pictures without projections are gone (they blacked out the sides of the paused picture).
+  12 screenshots in the pause: identical, 16:9. Also covers the EU "pause flips to 4:3" report (not re-tested on EU).
+- Road lines: not gaps (pictures pre-filled with magenta showed none) and not semi-transparent primitives; the
+  same lines appear in the 1x rendering. Left as they are for now (user's decision). settings copylog=<vblank> logs
+  VRAM copies and frame reads.

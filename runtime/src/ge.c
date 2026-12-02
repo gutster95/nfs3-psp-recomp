@@ -931,9 +931,20 @@ int g_frames_forced;   /* settings.txt frames1x=1: always draw frame primitives 
 
 static void frame_to_1x(int k);
 int g_note_readback;   /* gpu.c: the read is a VRAM -> CPU readback */
+static int frame_of(int x, int y);
+int g_copylog;   /* settings.txt copylog=<vblank>: log VRAM copies and texture reads of frames (debug) */
 void ge_note_read(int x, int y, int w, int h)
 {
     if (!g_hires) return;
+    {
+        static int nr;
+        if (g_copylog && nr < 200 && ME_UC(g_vblank_count) >= (uint32_t)g_copylog &&
+            (frame_of(x, y) >= 0 || frame_of(x + w - 1, y + h - 1) >= 0)) {
+            nr++;
+            logf_("read: vb %u %d,%d %dx%d (frames %d,%d %dx%d / %d,%d %dx%d)\n", (unsigned)ME_UC(g_vblank_count), x, y, w, h,
+                  g_frames[0].x, g_frames[0].y, g_frames[0].w, g_frames[0].h, g_frames[1].x, g_frames[1].y, g_frames[1].w, g_frames[1].h);
+        }
+    }
     for (int k = 0; k < 2; k++) {
         const Frame *f = &g_frames[k];
         if (f->used && x < f->x + f->w && x + w > f->x && y < f->y + f->h && y + h > f->y) {
@@ -1106,20 +1117,25 @@ static int frame_of(int x, int y)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-/* 16:9 with hi-res: the 3D scene fills 480 columns (GTE x squeezed to 3/4, gte.c); 2D primitives (HUD, menus,
- * loading screens) keep their 4:3 proportions: they are mapped into the centre 4:3 area, so the HUD looks exactly
- * as in 4:3, centred. (Anchoring HUD elements to the nearer screen edge, as the GT2 port did, tore NFS3's lap time
- * away from its clock icon and spread the speed digits.) Large 2D primitives - over 30% of the frame's width or
- * height: the sky behind the horizon is built from 2D pieces, fades, full-screen overlays - stay stretched to the
- * full width; on screens without 3D in their last picture (menus) everything is 4:3. Out: X = b + (x - a) * k
- * (k = 0: plain map_x). */
-#define WIDE_2D_SCREEN(f) ((f)->n3d_last < 32)
+/* 16:9 with hi-res: the 3D scene fills 480 columns (GTE x squeezed to 3/4, gte.c). The race HUD (its own ordering
+ * table, game.h NFS3_HUD_OT) keeps its 4:3 proportions and moves out to the 16:9 edges by zones: elements in the
+ * left part of the PS1 picture (lap times) move left by the width of a side band, elements in the right part
+ * (minimap, position) move right, the middle (speed, gear, pause menu, messages) stays centred. Whole elements move
+ * by the same amount, so digits stay next to their icons (scaling positions towards the edges, as the GT2 port did,
+ * tore NFS3's lap time away from its clock icon). The zone of a primitive in a small drawing area of its own (the
+ * minimap) is the zone of that area. Primitives over 90% of the frame's width (fades, the pause darkening) stay
+ * stretched to the full width. Out: X = b + (x - a) * k (k = 0: plain map_x). */
 static void hud_map(const Frame *f, int lo, int hi, int ylo, int yhi, float *k, float *a, float *b)
 {
+    (void)ylo; (void)yhi;
     float fx = (float)f->x, fw = (float)f->w;
     *k = f->kx3 * 0.75f; *a = fx + fw * 0.5f; *b = 240.0f;
-    if (WIDE_2D_SCREEN(f)) return;
-    if ((float)(hi - lo) > fw * 0.3f || (float)(yhi - ylo) > (float)f->h * 0.3f) *k = 0;
+    if ((float)(hi - lo) > fw * 0.9f) { *k = 0; return; }
+    float c = (float)(g_rs.clip_x1 - g_rs.clip_x0) < fw * 0.5f ? (float)(g_rs.clip_x0 + g_rs.clip_x1) * 0.5f
+                                                                   : (float)(lo + hi) * 0.5f;
+    float rel = (c - fx) / fw, band = 240.0f - fw * 0.5f * *k;   /* side band: 60 PSP pixels */
+    if (rel < 0.37f) *b -= band;
+    else if (rel > 0.70f) *b += band;
 }
 
 /* scissor in the hi-res buffer for the current drawing area */
@@ -1187,8 +1203,10 @@ static void prepare_frame(int k)
                     (pass || (b != g_prev_shown && !still_scanned(b)))) { pick = b; break; }
         if (pick >= 0 && pick != f->buf) { f->buf = pick; g_tb_moves++; }
     }
+    /* 16:9: no bands - every primitive is mapped to the full width or (race HUD) drawn over the 3D picture. (Bands
+     * for pictures without GTE projections blacked out the sides of the paused race picture, which the game does
+     * not redraw while paused.) */
     float bl = map_x(f, (float)f->x), br = map_x(f, (float)(f->x + f->w));
-    if (g_widescreen && WIDE_2D_SCREEN(f)) { float hw = (float)f->w * f->kx3 * 0.375f; bl = 240.0f - hw; br = 240.0f + hw; }
     if (bl <= 0.5f && br >= 479.5f) return;   /* no bands */
     bind(f->buf);
     set_scissor(0, 0, 479, 271);
@@ -1712,6 +1730,34 @@ int ge_copy(int sx, int sy, int dx, int dy, int w, int h)
     sceGuCopyImage(GU_PSM_5551, sx, sy, w, h, 1024, (void *)EDRAM, dx, dy, 1024, (void *)EDRAM);
     sceGuTexSync();
     touch(dx, dy, dx + w - 1, dy + h - 1, 1);
+    /* One hi-res frame into the other (NFS3's pause: the shown race picture becomes the background of both
+     * buffers): copy the PSP picture. Mirroring the PS1 VRAM copy showed its stale 1x picture (the 1x pass is off
+     * while nothing reads the frames) - the two buffers alternated between it and the real picture: flicker. */
+    int ks = frame_of(sx, sy), kd = frame_of(dx, dy);
+    if (ks >= 0 && kd >= 0 && ks != kd && frame_of(sx + w - 1, sy + h - 1) == ks && frame_of(dx + w - 1, dy + h - 1) == kd &&
+        g_frames[ks].w == g_frames[kd].w && g_frames[ks].h == g_frames[kd].h) {
+        Frame *fs = &g_frames[ks], *fd = &g_frames[kd];
+        prepare_frame(kd);
+        bind(fd->buf);
+        int whole = w == fs->w && h == fs->h;
+        int x0 = whole ? 0 : clampi((int)(map_x(fs, (float)sx) + 0.5f), 0, 479);
+        int y0 = whole ? 0 : clampi((int)(map_y(fs, (float)sy) + 0.5f), 0, 271);
+        int x1 = whole ? 480 : clampi((int)(map_x(fs, (float)(sx + w)) + 0.5f), 0, 480);
+        int y1 = whole ? 272 : clampi((int)(map_y(fs, (float)(sy + h)) + 0.5f), 0, 272);
+        int ox = whole ? 0 : clampi((int)(map_x(fd, (float)dx) + 0.5f), 0, 479);
+        int oy = whole ? 0 : clampi((int)(map_y(fd, (float)dy) + 0.5f), 0, 271);
+        if (x1 > x0 && y1 > y0 && fs->buf != fd->buf) {
+            sceGuCopyImage(GU_PSM_5551, x0, y0, x1 - x0, y1 - y0, 512, (void *)(EDRAM + FB_OFF(fs->buf)), ox, oy, 512,
+                           (void *)(EDRAM + FB_OFF(fd->buf)));
+            sceGuTexSync();
+            /* both frames now hold this picture: their next pictures must not count the projections of the last race
+             * picture and move to the third buffer (an older picture: the pause alternated between two pictures) */
+            fs->proj_mark = fd->proj_mark = GTE_NPROJ();
+            logf_("ge: hi-res frame copy %d (buf %d) -> %d (buf %d), %d,%d %dx%d, shown %d\n", ks, fs->buf, kd, fd->buf, x0, y0, x1 - x0, y1 - y0, g_disp_buf);
+            check_list();
+            return 1;
+        }
+    }
     mirror(dx, dy, w, h);
     check_list();
     return 1;

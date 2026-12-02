@@ -23,7 +23,7 @@ Compared to playing it in POPS:
 
 - It renders at 480x272 instead of stretching a 320x240 picture
 - 16:9 shows more of the road at the sides. The game's own culling is widened so scenery doesn't pop in at the edges,
-  and the HUD keeps its normal shape
+  and the HUD moves out to the screen edges
 - Optional texture smoothing on the 3D scene (menus and text stay sharp)
 - There's no CD drive to wait for, so loading is quick and quiet
 - Saves go to regular PSP save data
@@ -52,7 +52,6 @@ make it the default. Turn it on in the settings menu and restart the game.
 
 Known issues:
 
-- European version in 16:9: during a long pause the picture sometimes flips to 4:3 with black bars
 - Heavy scenes drop to ~30 fps
 - I've only tested on a PSP-3000. If you have a 1000 or 2000, I'd like to hear whether it runs
 
