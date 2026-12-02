@@ -80,6 +80,9 @@ coprocessor, so the PS1's GTE math runs in software, and every PS1 primitive bec
 
 ## Known issues
 
+- Europe with the Media Engine on: graphics glitches in the front-end menus (on the language screen, rows that were
+  highlighted before keep the left half of their light streak). Races are fine. Without the Media Engine the menus
+  are clean.
 - Heavy race scenes drop to ~30 fps.
 - The Media Engine mode is new; if you see flicker or tearing, switch it off in the settings menu.
 - PSP-1000 (32 MB) untested.

@@ -646,6 +646,7 @@ void ge_note_read(int x, int y, int w, int h);
  * with the CPU for the bus (race: untextured drawing ~10 fps faster with the same CPU work). The pages are copied
  * rarely (tens per race), so the CPU reorders each one after its copy. */
 int g_swizzle = 1;
+int g_texfresh;   /* settings.txt texfresh=1: copy texture pages again on every use (debug) */
 static void swizzle_page(uint8_t *buf, int rb)
 {
     static uint32_t tmp[65536 / 4] __attribute__((aligned(64)));
@@ -686,7 +687,8 @@ static const uint8_t *tex_page(int depth, int tpx, int tpy)
         fresh = 1;
     }
     uint32_t v0 = page_ver(p0), v1 = np > 1 ? page_ver(p1) : 0;
-    if (fresh || s->ver[0] != v0 || s->ver[1] != v1) {
+    extern int g_texfresh;
+    if (fresh || g_texfresh || s->ver[0] != v0 || s->ver[1] != v1) {
         int w = 64 * np;
         if (tpx + w > 1024) w = 1024 - tpx;
         sceGuCopyImage(GU_PSM_5551, tpx, tpy, w, 256, 1024, (void *)EDRAM, 0, 0, 64 * np, s->buf);
@@ -917,6 +919,7 @@ typedef struct {
     int buf;                            /* PSP display buffer (0-2) this frame is drawn into (triple buffering) */
     uint32_t proj_mark;                 /* g_gte_nproj at this frame's previous picture */
     float kx2, ox2, kx3, ox3, ky, oy;   /* precomputed mappings PS1 -> PSP pixels (2D centre / 3D full width) */
+    int dl, dr;                         /* primitives into the left / right half since the last present (tbdiag) */
 } Frame;
 static Frame g_frames[2];
 static int g_frame_gen;   /* bumped whenever a frame's mapping changes */
@@ -1320,6 +1323,7 @@ static void draw(int prim, int n, const GeVtx *v, int tex, int semi, int mode, i
     }
     if (fk >= 0) {
         Frame *f = &g_frames[fk];
+        if (g_tbdiag) { if (v[0].x - f->x < f->w / 2) f->dl++; else f->dr++; }
         bind(f->buf);
         if (is3d_any) f->n3d_cur++;
         hires_scissor(f, is3d);
@@ -1477,6 +1481,15 @@ static void submit(int prim, int n, const GeVtx *v, int *box, int tex, int depth
     int vis1 = clip_box(box);
     if (!vis1) return;
     int fk = frame_of(g_rs.clip_x0, g_rs.clip_y0);
+    {   /* tbdiag: the primitives of the first pictures from then on */
+        static int npl;
+        if (g_tbdiag && npl < 80 && ME_UC(g_vblank_count) >= (uint32_t)g_tbdiag) {
+            npl++;
+            logf_("prim: vb %u fk %d n %d box %d,%d-%d,%d tex %d d%d page %03x clut %04x semi %d m%d 1x %d op %08x %08x %08x %08x\n",
+                  (unsigned)ME_UC(g_vblank_count), fk, n, box[0], box[1], box[2], box[3], tex, depth, page & 0x1FF, clut, semi,
+                  mode, g_frames_read, w[0], w[1], w[2], w[3]);
+        }
+    }
     if (g_hires) {   /* hi-res diagnostics (gpu.c log): draws into the PSP buffer on screen, primitives outside frames */
         if (fk >= 0 && (g_frames[fk].buf == g_disp_buf || g_frames[fk].buf == g_prev_shown)) g_hr_on_shown++;
         else if (fk < 0) g_hr_noframe++;
@@ -2005,6 +2018,17 @@ void ge_present(int dx, int dy, int w, int h, int blank)
     PHASE_BEGIN(PH_PRESENT);
     frames_read_decay();
     int k = blank ? -1 : frame_for_display(dx, dy, w, h);
+    {   /* tbdiag: what each present shows */
+        static int np;
+        if (g_tbdiag && np < 120 && ME_UC(g_vblank_count) >= (uint32_t)g_tbdiag) {
+            np++;
+            const Frame *f = k >= 0 ? &g_frames[k] : 0;
+            logf_("pres: vb %u disp %d,%d k %d drawn %d buf %d prims L %d R %d | other buf %d | shown %d me %d\n",
+                  (unsigned)ME_UC(g_vblank_count), dx, dy, k, f ? f->drawn : -1, f ? f->buf : -1, f ? f->dl : 0, f ? f->dr : 0,
+                  k >= 0 && g_frames[k ^ 1].used ? g_frames[k ^ 1].buf : -1, g_shown, me_on_me());
+        }
+        if (k >= 0) { g_frames[k].dl = g_frames[k].dr = 0; }
+    }
     int show;
     if (k >= 0 && g_frames[k].drawn && me_on_me()) {
         /* Media Engine: the ME cannot make system calls or reach eDRAM. The picture's list goes to the main CPU's

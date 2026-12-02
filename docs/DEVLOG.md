@@ -421,3 +421,9 @@
   in the last 2 s (races); menus and movies walk synchronously. PSP: language screen clean (one transitional
   picture per change, as with synchronous walks), gas-script race 57.9 fps, intro without the hang. Cause inside
   the async path not found yet. settings copylog=<vblank> now also logs uploads and fills.
+- Europe + ME language screen, continued (PSP, scripted up/down, screenshots): the game redraws the background each
+  picture in four strips (8-bit pages 0x94-0x97; the first strip 253 wide covers the left half); after a selection
+  change the first strip does not reach the screen for some pictures, with the ME only (the same run without the
+  ME is clean). Ruled out: async lists, swizzle=0, texture slots (texfresh=1 copies pages on every use),
+  uncached vertices, fps digits, draw_kick=1, buffer alternation (tbdiag: "pres:" per present, "prim:" per
+  primitive). Open; next step: capture the GE list of a broken picture with and without the ME.
