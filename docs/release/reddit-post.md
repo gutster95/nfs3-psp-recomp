@@ -15,8 +15,7 @@ Post for r/PSP (also fits r/needforspeed and r/emulation). Title, images and bod
 **Body:**
 
 Some of you saw the Gran Turismo 2 port a while ago. This one is Need for Speed III: Hot Pursuit, the PS1 version,
-running on the PSP as a normal homebrew program. Like GT2, I built it together with AI: I steered it, tested on my PSP
-and made the calls, and the AI wrote most of the recompiler and the performance work. There's no emulator involved.
+running on the PSP as a normal homebrew program. Like GT2, I built it together with AI. There's no emulator involved.
 The PS1 code gets translated to C and compiled for the PSP, and the PS1 hardware (graphics chip, geometry math, sound,
 CD drive, memory card) is rebuilt on top of what the PSP has.
 
