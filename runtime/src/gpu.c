@@ -216,6 +216,14 @@ static void exec(const uint32_t *f)
         int x = f[1] & 0x3F0, y = (f[1] >> 16) & 0x1FF;
         int w = ((f[2] & 0x3FF) + 15) & ~15, h = (f[2] >> 16) & 0x1FF;
         uint16_t col = (uint16_t)(((c >> 3) & 0x1F) | (((c >> 11) & 0x1F) << 5) | (((c >> 19) & 0x1F) << 10));
+        {
+            extern int g_copylog;
+            static int nf;
+            if (g_copylog && nf < 100 && ME_UC(g_vblank_count) >= (uint32_t)g_copylog) {
+                nf++;
+                logf_("fill: vb %u %d,%d %dx%d col %04x\n", (unsigned)ME_UC(g_vblank_count), x, y, w, h, col);
+            }
+        }
         if (ge_fill(x, y, w, h, col)) return;
         g_sync_why = 1;
         ge_sync();
@@ -232,6 +240,14 @@ static void exec(const uint32_t *f)
         if (!g_xh) g_xh = 512;
         g_xi = 0;
         g_xfer_dir = (op >> 5) == 5 ? 1 : 2;
+        {   /* copylog: uploads / readbacks too */
+            extern int g_copylog;
+            static int nu;
+            if (g_copylog && nu < 300 && ME_UC(g_vblank_count) >= (uint32_t)g_copylog) {
+                nu++;
+                logf_("xfer: vb %u dir %d %d,%d %dx%d\n", (unsigned)ME_UC(g_vblank_count), g_xfer_dir, g_xx, g_xy, g_xw, g_xh);
+            }
+        }
         if (g_xfer_dir == 2) { extern int g_note_readback; g_note_readback = 1; ge_note_read(g_xx, g_xy, g_xw, g_xh); g_note_readback = 0; }
         extern int ge_upload_needs_sync(int x, int y, int w, int h);
         if (g_xfer_dir == 2 || ge_upload_needs_sync(g_xx, g_xy, g_xw, g_xh)) {

@@ -183,9 +183,15 @@ static void dma_run(int ch)
                 last_vb = g_vblank_count;
                 g_pace_hist[d >= 4 ? 4 : d]++;
             }
-            if (g_me_active) {
+            /* Asynchronous lists only in races (the race HUD's list was seen in the last 2 s): on the European
+             * language screen they left the left half of earlier highlighted rows lit on the PSP (synchronous walks
+             * were clean); menus and movies do not need the speed. */
+            static uint32_t hud_vb;
+            int hud = NFS3_HUD_OT && madr == NFS3_HUD_OT;
+            if (hud) hud_vb = g_vblank_count | 1;
+            if (g_me_active && hud_vb && g_vblank_count - hud_vb < 120) {
                 extern int me_post_walk_snap(uint32_t madr, int hud);
-                if (me_post_walk_snap(madr, NFS3_HUD_OT && madr == NFS3_HUD_OT)) { PHASE_END(); break; }   /* done now */
+                if (me_post_walk_snap(madr, hud)) { PHASE_END(); break; }   /* done now */
             }
             if (g_me_active) {                  /* the ME walks it; DMA2 stays busy until then (me_service) */
                 if (g_walk_pending) {

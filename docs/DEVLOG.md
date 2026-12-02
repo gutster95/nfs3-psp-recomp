@@ -415,3 +415,9 @@
   profile - not the cause. Intermittent; open.
 - Git Bash converted NFS3_BUILD_DIR=/root/... into a Windows path for wsl: EU builds ran on /mnt/c and failed now
   and then ("game.h: No such file"). Use MSYS_NO_PATHCONV=1 for such wsl calls.
+- Europe + ME, language screen (PSP only; PPSSPP and the PSP without the ME were clean): earlier highlighted rows
+  kept their left half lit. No uploads, fills or copies on that screen, only primitives. With synchronous ME walks
+  (me_async=0) it was clean: the asynchronous list snapshots are now used only while the race HUD's list was seen
+  in the last 2 s (races); menus and movies walk synchronously. PSP: language screen clean (one transitional
+  picture per change, as with synchronous walks), gas-script race 57.9 fps, intro without the hang. Cause inside
+  the async path not found yet. settings copylog=<vblank> now also logs uploads and fills.
