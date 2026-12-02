@@ -1120,7 +1120,7 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 /* 16:9 with hi-res: the 3D scene fills 480 columns (GTE x squeezed to 3/4, gte.c). The race HUD (its own ordering
  * table, game.h NFS3_HUD_OT) keeps its 4:3 proportions and moves out to the 16:9 edges by zones: elements in the
  * left part of the PS1 picture (lap times, right edge before 34%) move left by the width of a side band, elements in the right part
- * (minimap, position) move right, the middle (speed, gear, pause menu, messages) stays centred. Whole elements move
+ * (minimap, position, split time with its +/-) move right, the middle (speed, gear, pause menu, messages) stays centred. Whole elements move
  * by the same amount, so digits stay next to their icons (scaling positions towards the edges, as the GT2 port did,
  * tore NFS3's lap time away from its clock icon). The zone of a primitive in a small drawing area of its own (the
  * minimap) is the zone of that area. Primitives over 90% of the frame's width (fades, the pause darkening) stay
@@ -1137,7 +1137,7 @@ static void hud_map(const Frame *f, int lo, int hi, int ylo, int yhi, float *k, 
     if ((float)(g_rs.clip_x1 - g_rs.clip_x0) < fw * 0.5f) { l = (float)g_rs.clip_x0; r = (float)g_rs.clip_x1; }
     float band = 240.0f - fw * 0.5f * *k;   /* side band: 60 PSP pixels */
     if ((r - fx) / fw < 0.34f) *b -= band;
-    else if ((l - fx) / fw > 0.70f) *b += band;
+    else if ((l - fx) / fw > 0.655f) *b += band;   /* the gear dial ends at 65%; the split time's +/- starts after it */
 }
 
 /* scissor in the hi-res buffer for the current drawing area */
