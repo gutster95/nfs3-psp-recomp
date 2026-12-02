@@ -15,14 +15,15 @@ Post for r/PSP (also fits r/needforspeed and r/emulation). Title, images and bod
 **Body:**
 
 Some of you saw the Gran Turismo 2 port a while ago. This one is Need for Speed III: Hot Pursuit, the PS1 version,
-running on the PSP as a normal homebrew program. There's no emulator involved. The PS1 code gets translated to C and
-compiled for the PSP, and I rebuilt the PS1 hardware (graphics chip, geometry math, sound, CD drive, memory card) on
-top of what the PSP has.
+running on the PSP as a normal homebrew program. Like GT2, I built it together with AI: I steered it, tested on my PSP
+and made the calls, and the AI wrote most of the recompiler and the performance work. There's no emulator involved.
+The PS1 code gets translated to C and compiled for the PSP, and the PS1 hardware (graphics chip, geometry math, sound,
+CD drive, memory card) is rebuilt on top of what the PSP has.
 
 Compared to playing it in POPS:
 
 - It renders at 480x272 instead of stretching a 320x240 picture
-- 16:9 shows more of the road at the sides. I widened the game's own culling so scenery doesn't pop in at the edges,
+- 16:9 shows more of the road at the sides. The game's own culling is widened so scenery doesn't pop in at the edges,
   and the HUD keeps its normal shape
 - Optional texture smoothing on the 3D scene (menus and text stay sharp)
 - There's no CD drive to wait for, so loading is quick and quiet
@@ -45,7 +46,7 @@ The game caps itself at 60. On the main CPU alone, races sit around 43 fps when 
 stretches. With the Media Engine switch on, the PSP's second CPU does the graphics work and the average goes up to
 about 50, with 60 in lighter parts. Busy sections with lots of scenery still drop to around 30. The PSP has no geometry
 coprocessor, so all of the PS1's 3D math runs in software, and every PS1 polygon becomes its own draw call on the PSP.
-Most of the frame time goes there, and that's what I'm working on next.
+Most of the frame time goes there, and that's what we're working on next.
 
 Media Engine mode is off by default for now because it's the newer part, and I'd like more people to try it before I
 make it the default. Turn it on in the settings menu and restart the game.
@@ -58,8 +59,8 @@ Known issues:
 
 Download and instructions: https://github.com/gutster95/nfs3-psp-recomp
 
-Disclaimer: AI helped a lot with this project. The recompiler, and the performance work in particular, wouldn't have
-happened without it.
+Disclaimer: this port was made with heavy AI assistance. Without it, neither the recompiler nor the performance work
+would exist.
 
 ---
 
