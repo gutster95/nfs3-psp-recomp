@@ -342,3 +342,14 @@
   scripts/psp-run.sh runs host0:/eu with its own pack over USB, gas script, 4:3/16:9 widescreen=1, me_gpu=0):
   race 51.2 fps average (min 32, max 64), 50 Hz vblanks (120 vblanks = 2.4 s), clean autoexit.
 - scripts/dev/run-ppsspp.ps1 -Region eu.
+
+## 2026-12-02 - Converter
+- converter/ (from the GT2 port): local web app (Python standard library), convert.bat / .command / .sh. Up to two
+  discs (USA and/or Europe), identified by code id -> extract -> recomp (profile + edition) -> pack -> pinned
+  toolchain download (the GT2 port's release packages, SHA-256 checked; same toolchain) -> scripts/build_psp.py
+  (Windows-native, no WSL) -> output/PSP/GAME/NFS3PSP and NFS3PSPEU (EBOOT.PBP + NFS3.PAK) -> optional install onto
+  the memory stick (only changed files). Neutral XMB images converter/ICON0.PNG / PIC1.PNG
+  (make_eboot_images.py --release); the user's own build/ICON0.PNG / PIC1.PNG win when present.
+- third_party/me-custom-core (MIT) vendored from the GT2 port (identical to the sources the WSL build used).
+- Headless test through the API (both ISOs): identified, converted in one run. The converter's PRXs on the PSP
+  (gas script, 16:9, me_gpu=0, release -O2 without PGO): USA race 54.0 fps average (min 28), Europe 51.7 (min 33).

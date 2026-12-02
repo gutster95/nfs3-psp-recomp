@@ -7,6 +7,7 @@ icon, background.* for PIC1) those are used for ICON0/PIC1 instead; a portrait b
 sharp on the right over a blurred, enlarged copy of itself. The save icon always uses the own artwork (it is
 compiled into the EBOOT and committed).
 Run: python scripts/make_eboot_images.py   (scripts/build.sh picks build/ICON0.PNG and build/PIC1.PNG up)
+     python scripts/make_eboot_images.py --release   (own artwork only -> converter/ICON0.PNG, converter/PIC1.PNG)
 """
 from __future__ import annotations
 
@@ -134,6 +135,12 @@ def save_icon_header(icon: Image.Image) -> None:
 
 
 def main() -> None:
+    import sys
+    if "--release" in sys.argv:    # the converter's neutral images (own artwork only, committed): converter/*.PNG
+        make_icon().save(PROJ / "converter" / "ICON0.PNG")
+        make_pic().save(PROJ / "converter" / "PIC1.PNG")
+        print("converter/ICON0.PNG, converter/PIC1.PNG")
+        return
     OUT.mkdir(exist_ok=True)
     own = make_icon()
     dirs = [d for d in (PROJ / "Pics", PROJ / "Images") if d.is_dir()]

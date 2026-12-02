@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFS3 PSP Converter</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: #10151f;
+    --panel-hi: #161d2b;
+    --line: #232c3d;
+    --text: #eef2f8;
+    --muted: #8a96aa;
+    --red: #e3242b;
+    --blue: #1d5bd8;
+    --ok: #3ecf6e;
+    --warn: #f2b632;
+    --bad: #ff4b55;
+    --font: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+    --body: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: "Consolas", "SF Mono", "Menlo", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--body); }
+  body {
+    min-height: 100vh;
+    background:
+      linear-gradient(180deg, rgba(29, 91, 216, .10), transparent 260px),
+      repeating-linear-gradient(115deg, transparent 0 46px, rgba(255, 255, 255, .012) 46px 47px),
+      var(--bg);
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 64px; }
+
+  /* header: menu bar with racing stripes */
+  header { position: relative; padding: 18px 0 26px; }
+  .stripes { display: flex; gap: 6px; margin-bottom: 14px; }
+  .stripes span { height: 6px; transform: skewX(-24deg); }
+  .stripes .r { width: 120px; background: var(--red); }
+  .stripes .b { width: 70px; background: var(--blue); }
+  .stripes .w { width: 30px; background: var(--text); }
+  h1 {
+    margin: 0; font-family: var(--font); font-style: italic; font-weight: 900; letter-spacing: .5px;
+    font-size: clamp(30px, 6vw, 54px); line-height: .95; text-transform: uppercase;
+  }
+  h1 em { color: var(--red); font-style: italic; }
+  .sub { margin-top: 10px; color: var(--muted); font-size: 15px; max-width: 640px; line-height: 1.45; }
+
+  /* section titles like the game's menu headers */
+  .sec {
+    display: flex; align-items: center; gap: 12px; margin: 34px 0 14px;
+    font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 18px; letter-spacing: 1px;
+  }
+  .sec .num {
+    display: inline-grid; place-items: center; width: 34px; height: 28px; background: var(--red);
+    transform: skewX(-18deg); font-size: 16px;
+  }
+  .sec .num b { transform: skewX(18deg); }
+  .sec::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, var(--line), transparent); }
+
+  /* disc cards */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .card {
+    position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+    padding: 18px 18px 16px; overflow: hidden;
+  }
+  .card::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--line);
+  }
+  .card.ok::before { background: var(--ok); }
+  .card.bad::before { background: var(--bad); }
+  .card.busy::before { background: var(--warn); }
+  .card h3 {
+    margin: 0 0 2px; font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 20px;
+  }
+  .card .tag { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .card .file { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; min-height: 18px; }
+  .state { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 600; font-size: 14px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .ok .dot { background: var(--ok); } .bad .dot { background: var(--bad); } .busy .dot { background: var(--warn); }
+  .bar { height: 4px; background: var(--line); margin-top: 10px; border-radius: 2px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--warn); transition: width .2s; }
+  .ok .bar i { background: var(--ok); } .bad .bar i { background: var(--bad); }
+  select {
+    width: 100%; margin-top: 6px; padding: 8px; background: var(--panel-hi); color: var(--text);
+    border: 1px solid var(--line); border-radius: 3px; font-family: var(--mono); font-size: 12px;
+  }
+
+  input[type=text] {
+    flex: 1; min-width: 220px; padding: 9px 10px; background: var(--panel-hi); color: var(--text);
+    border: 1px solid var(--line); border-radius: 3px; font-family: var(--mono); font-size: 12px;
+  }
+  .x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; float: right; }
+  .x:hover { color: var(--bad); }
+  .pathrow { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .pathrow input { min-width: 0; }
+  .found { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+  /* buttons: slanted like menu buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+    padding: 12px 26px; border: 0; cursor: pointer; color: #fff; background: var(--blue);
+    font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 15px; letter-spacing: .5px;
+    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+    transition: filter .15s, transform .1s;
+  }
+  .btn:hover:not(:disabled) { filter: brightness(1.15); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled, .btn.red:disabled { background: #2a3242; color: #6c778a; cursor: not-allowed; }
+  .btn.red { background: var(--red); }
+  .btn.big { padding: 18px 42px; font-size: 20px; }
+  .btn.small { padding: 8px 18px; font-size: 12px; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .note { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .note code, .path { font-family: var(--mono); font-size: 12px; background: var(--panel-hi); padding: 2px 6px; border-radius: 3px; color: var(--text); word-break: break-all; }
+
+  .status {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px;
+    display: flex; gap: 12px; align-items: center;
+  }
+  .status.ok .dot { background: var(--ok); } .status.bad .dot { background: var(--warn); }
+
+  /* progress: tachometer-style segmented bar */
+  .tacho { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin: 16px 0 8px; }
+  .tacho i { height: 22px; background: var(--line); transform: skewX(-18deg); transition: background .2s; }
+  .tacho i.on { background: var(--blue); }
+  .tacho i.on.hot { background: var(--red); }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+  .step {
+    background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; font-size: 13px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .step.run { border-color: var(--warn); } .step.run .dot { background: var(--warn); animation: pulse 1s infinite; }
+  .step.done .dot { background: var(--ok); }
+  @keyframes pulse { 50% { opacity: .3; } }
+  pre.log {
+    background: #05070b; border: 1px solid var(--line); color: #b9c4d6; font-family: var(--mono); font-size: 12px;
+    line-height: 1.45; padding: 12px; height: 240px; overflow: auto; white-space: pre-wrap; margin: 12px 0 0;
+  }
+  pre.log:empty { display: none; }
+  .done {
+    display: none; margin-top: 18px; padding: 20px; border: 1px solid var(--ok); background: rgba(62, 207, 110, .07);
+  }
+  .done h3 { margin: 0 0 8px; font-family: var(--font); font-style: italic; text-transform: uppercase; color: var(--ok); }
+  .error { display: none; margin-top: 18px; padding: 16px; border: 1px solid var(--bad); background: rgba(255, 75, 85, .08); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 12px; line-height: 1.6; border-top: 1px solid var(--line); padding-top: 16px; }
+  @media (max-width: 560px) { .btn.big { width: 100%; } .tacho { grid-template-columns: repeat(12, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="stripes"><span class="r"></span><span class="b"></span><span class="w"></span></div>
+    <h1>NFS III <em>PSP</em><br>Converter</h1>
+    <div class="sub">Turns your own Need for Speed III: Hot Pursuit disc into a native PSP version. Everything is built
+      here, on your computer, from your disc - nothing of the game is downloaded.</div>
+  </header>
+
+  <div class="sec"><span class="num"><b>1</b></span>Your disc</div>
+  <p class="note">Pick the disc image: <code>.cue</code>, <code>.bin</code> or <code>.bin.ecm</code> (the files are only
+    read, never changed). It is checked at once. Supported: the USA version (SLUS-00620) and the European version
+    (SLES-01154, English, French, German, Spanish, Italian, Swedish). With both, each gets its own PSP folder and save
+    data (<code>NFS3PSP</code>, <code>NFS3PSPEU</code>).</p>
+  <p class="note" id="pickMsg"></p>
+  <div class="cards">
+    <div class="card" id="card-a">
+      <button class="x" data-w="a" title="Remove">&#x2715;</button>
+      <h3>Disc</h3><div class="tag">USA or Europe</div>
+      <div class="pathrow">
+        <input type="text" id="path-a" placeholder="Path of the .cue / .bin / .bin.ecm">
+        <button class="btn small" id="pick-a">Choose...</button>
+      </div>
+      <div class="state"><span class="dot"></span><span class="txt">No disc chosen</span></div>
+      <div class="bar"><i></i></div>
+    </div>
+    <div class="card" id="card-b">
+      <button class="x" data-w="b" title="Remove">&#x2715;</button>
+      <h3>Second version</h3><div class="tag">Optional: the other region's disc</div>
+      <div class="pathrow">
+        <input type="text" id="path-b" placeholder="Path of the .cue / .bin / .bin.ecm">
+        <button class="btn small" id="pick-b">Choose...</button>
+      </div>
+      <div class="state"><span class="dot"></span><span class="txt">No disc chosen</span></div>
+      <div class="bar"><i></i></div>
+    </div>
+  </div>
+
+  <div class="sec"><span class="num"><b>2</b></span>Your PSP</div>
+  <p class="note">Connect the PSP by USB and start <b>USB Connection</b> in its settings menu, then pick the memory
+    stick. The converter installs the game there right after converting. If the game is already on the PSP, only the
+    files that changed are copied - usually just the start file, not the 470 MB data pack. Your save data and settings
+    stay. Leave this empty to just build the folder on your computer.</p>
+  <div class="row">
+    <input type="text" id="psp" placeholder="Memory stick, e.g. E:\ or /Volumes/Untitled">
+    <button class="btn small" id="pickPsp">Choose...</button>
+    <button class="btn small" id="findPsp">Find PSP</button>
+  </div>
+  <div class="found" id="found"></div>
+
+  <div class="sec"><span class="num"><b>3</b></span>PSP toolchain</div>
+  <div class="status" id="tool"><span class="dot"></span><span class="txt">Checking...</span></div>
+
+  <div class="sec"><span class="num"><b>4</b></span>Convert</div>
+  <p class="note">Takes a few minutes per disc and needs ~2 GB of free space while it runs.</p>
+  <div class="row">
+    <button class="btn big red" id="go" disabled>Start conversion</button>
+    <button class="btn small" id="installOnly" disabled title="Copy the last conversion onto the PSP">Install on PSP only</button>
+  </div>
+  <div class="tacho" id="tacho"></div>
+  <div class="steps" id="steps"></div>
+  <pre class="log" id="log"></pre>
+  <div class="error" id="error"></div>
+  <div class="done" id="done">
+    <h3>Finished</h3>
+    <p class="note" id="doneText"></p>
+    <button class="btn small" id="open">Open folder</button>
+  </div>
+
+  <footer>
+    Unofficial fan project, not affiliated with or endorsed by Electronic Arts or Sony Interactive Entertainment.
+    Need for Speed is a trademark of Electronic Arts. You need your own original disc.
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SLOTS = ["a", "b"];
+const PART = { verify: "Check", extract: "Read", recomp: "Recompile", pack: "Pack data" };
+let verified = {}, slot = { a: null, b: null }, toolOk = false, built = [], polling = null, last = {};
+function slotCount() { return SLOTS.filter((w) => slot[w]).length; }
+function stepName(id) {
+  const m = /^(verify|extract|recomp|pack)-(\d)$/.exec(id);
+  if (m) return PART[m[1]] + (slotCount() > 1 ? " disc " + m[2] : " disc");
+  return { toolchain: "PSP toolchain", compile: "Compile for PSP", folder: "Build PSP folder", install: "Install on PSP" }[id] || id;
+}
+
+for (let i = 0; i < 24; i++) { const t = document.createElement("i"); if (i >= 18) t.className = "hot"; $("tacho").appendChild(t); }
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  return r.json();
+}
+
+async function setPath(which, path) {
+  path = (path || "").trim().replace(/^"|"$/g, "");
+  $("path-" + which).value = path;
+  if (!path) { slot[which] = null; render(last); return; }
+  const r = await api("/api/add", { path });
+  slot[which] = r.key;
+  if (r.key) verified[r.key] = { progress: 0 };
+  render(last);
+  poll();
+}
+
+// the second slot holds the same version as the first
+function dup(which) {
+  const v = verified[slot[which]], w = verified[slot.a];
+  return !!(which === "b" && v && v.ok && w && w.ok && v.edition === w.edition);
+}
+function good(which) {
+  const v = verified[slot[which]];
+  return !!(slot[which] && v && v.ok && !dup(which));
+}
+
+function card(which) {
+  const c = $("card-" + which), k = slot[which], v = k ? verified[k] : null;
+  c.className = "card";
+  let txt = "No disc chosen", pct = 0;
+  if (v && v.ok === undefined) {
+    c.classList.add("busy"); pct = v.progress || 0;
+    txt = (v.step || "Checking") + "... " + Math.round(pct * 100) + "%";
+  } else if (v && v.ok && dup(which)) {
+    c.classList.add("bad"); pct = 1; txt = "Same version as the first disc";
+  } else if (v && v.ok) {
+    c.classList.add("ok"); pct = 1; txt = "Verified: " + v.name + " -> PSP/GAME/" + v.folder;
+  } else if (v) {
+    c.classList.add("bad"); pct = 1; txt = v.message || "Unknown disc";
+  }
+  c.querySelector(".txt").textContent = txt;
+  c.querySelector(".bar i").style.width = (pct * 100) + "%";
+}
+
+function folders() {
+  const f = [];
+  for (const w of SLOTS) if (good(w)) { const v = verified[slot[w]]; if (!f.includes(v.folder)) f.push(v.folder); }
+  return f;
+}
+
+function ready(running) {
+  const chosen = SLOTS.filter((w) => slot[w]);
+  $("go").disabled = running || !chosen.length || !chosen.every(good) || !toolOk;
+  const f = folders().length ? folders() : built;
+  $("installOnly").disabled = running || !$("psp").value.trim() || !f.length || !f.every((x) => built.includes(x));
+}
+
+async function info() {
+  const r = await api("/api/info");
+  toolOk = r.toolchain.ok; built = r.built || [];
+  $("tool").className = "status " + (r.toolchain.ok ? "ok" : "bad");
+  $("tool").querySelector(".txt").textContent = r.toolchain.message;
+  if (!$("psp").value) $("psp").value = r.psp || "";
+  if (!r.dialogs) {
+    for (const w of SLOTS) $("pick-" + w).disabled = true;
+    $("pickPsp").disabled = true;
+    $("pickMsg").textContent = "No file dialog available here (Python without tkinter): paste the paths instead.";
+  }
+  ready(false);
+}
+
+function render(s) {
+  last = s || {};
+  for (const [k, h] of Object.entries(last.hashes || {})) verified[k] = h;
+  SLOTS.forEach(card);
+  const lit = Math.round((last.progress || 0) * 24);
+  [...$("tacho").children].forEach((t, i) => t.classList.toggle("on", i < lit));
+  const inst = last.install || {};
+  $("steps").innerHTML = (last.steps || []).map((st) =>
+    `<div class="step ${st.state}"><span class="dot"></span>${stepName(st.id)}` +
+    (st.id === "install" && inst.running ? " " + Math.round(inst.progress * 100) + "%" : "") + `</div>`).join("");
+  const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.textContent = (last.log || []).join("\n");
+  if (atEnd) log.scrollTop = log.scrollHeight;
+  $("error").style.display = last.error ? "block" : "none";
+  $("error").textContent = last.error ? "Stopped: " + last.error : "";
+  $("done").style.display = last.done ? "block" : "none";
+  const fl = (last.folders || []).map((f) => "PSP/GAME/" + f).join(" and ");
+  const t = $("doneText");
+  t.textContent = "";
+  if (inst.done) {
+    t.textContent = "Installed on your PSP (" + inst.target + "). " +
+      (inst.copied && inst.copied.length ? "Copied: " + inst.copied.join(", ") + ". " : "Everything was already up to date. ") +
+      "Stop USB Connection on the PSP and start the game from the XMB (custom firmware needed).";
+  } else {
+    t.append("Copy ");
+    const p = document.createElement("span"); p.className = "path"; p.textContent = last.output || ""; t.append(p);
+    t.append(" to your memory stick so that it ends up as " + (fl || "PSP/GAME/...") +
+      ", or pick your PSP above and press Install on PSP only.");
+  }
+  $("go").textContent = last.running ? "Working..." : "Start conversion";
+  ready(!!last.running);
+}
+
+async function poll() {
+  if (polling) return;
+  polling = setInterval(async () => {
+    const s = await api("/api/status");
+    render(s);
+    const checking = Object.values(s.hashes || {}).some((h) => h.ok === undefined);
+    if (!s.running && !checking) { clearInterval(polling); polling = null; if (s.done) info(); }
+  }, 500);
+}
+
+for (const w of SLOTS) {
+  $("pick-" + w).onclick = async () => {
+    $("pick-" + w).disabled = true;
+    try { const r = await api("/api/pick", { kind: "file" }); if (r.paths && r.paths[0]) await setPath(w, r.paths[0]); }
+    finally { $("pick-" + w).disabled = false; }
+  };
+  $("path-" + w).onchange = () => setPath(w, $("path-" + w).value);
+}
+for (const b of document.querySelectorAll(".x")) b.onclick = () => setPath(b.dataset.w, "");
+$("pickPsp").onclick = async () => {
+  const r = await api("/api/pick", { kind: "folder" });
+  if (r.paths && r.paths[0]) { $("psp").value = r.paths[0]; ready(false); }
+};
+$("findPsp").onclick = async () => {
+  const r = await api("/api/psp-detect", {});
+  const box = $("found");
+  box.textContent = "";
+  if (!r.found.length) {
+    const n = document.createElement("span"); n.className = "note";
+    n.textContent = "No PSP found - is it connected and in USB mode?"; box.appendChild(n); return;
+  }
+  if (r.found.length === 1) $("psp").value = r.found[0];
+  for (const f of r.found) {
+    const b = document.createElement("button"); b.className = "btn small"; b.textContent = f;
+    b.onclick = () => { $("psp").value = f; ready(false); }; box.appendChild(b);
+  }
+  ready(false);
+};
+$("psp").oninput = () => ready(false);
+$("go").onclick = async () => {
+  await api("/api/convert", { discs: SLOTS.filter(good).map((w) => slot[w]), psp: $("psp").value.trim() || null });
+  poll();
+};
+$("installOnly").onclick = async () => {
+  const f = folders().length ? folders() : built;
+  await api("/api/install", { psp: $("psp").value.trim(), folders: f });
+  poll();
+};
+$("open").onclick = () => api("/api/open-output", {});
+info().then(() => api("/api/status").then(render));
+</script>
+</body>
+</html>

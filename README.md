@@ -6,11 +6,20 @@ recompiled code against a thin hardware layer (BIOS HLE, CD-ROM, GPU -> GE, SPU/
 
 **No game data is part of this repository.** The port is built from your own disc by the tooling here.
 
-## Supported discs (planned)
-| Disc | Serial | Status |
-|---|---|---|
-| Need for Speed III: Hot Pursuit (USA) | SLUS-00620 | boots, front end and races run; performance work in progress |
-| Need for Speed III: Hot Pursuit (Europe) (En,Fr,De,Es,It,Sv) | SLES-01154 | profile to be derived |
+## Supported discs
+| Disc | Serial | PSP folder | Status |
+|---|---|---|---|
+| Need for Speed III: Hot Pursuit (USA) | SLUS-00620 | PSP/GAME/NFS3PSP | front end and races run; performance work in progress |
+| Need for Speed III: Hot Pursuit (Europe) (En,Fr,De,Es,It,Sv) | SLES-01154 | PSP/GAME/NFS3PSPEU | front end and races run (PAL, 50 Hz) |
+
+Discs are recognised by their game code (SHA-1 over the EXE and FRONT.BIN), so other dumps of the same version work.
+
+## Converter
+Start `convert.bat` (Windows), `convert.command` (macOS) or `convert.sh` (Linux); Python 3 is needed. A local web
+page opens: pick your disc image(s) (`.cue`, `.bin` or `.bin.ecm`), optionally the PSP's memory stick, and press
+Start. The converter recompiles the game code, converts the disc into the data pack, downloads the pinned PSP
+toolchain once (SHA-256 checked) and builds `output/PSP/GAME/<folder>` (EBOOT.PBP + NFS3.PAK), then copies it onto
+the PSP if one was picked (only changed files). Custom firmware is needed to start it.
 
 Target: 30 fps on a real PSP.
 
