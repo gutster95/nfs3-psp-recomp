@@ -1,6 +1,7 @@
 /* In-game settings menu: L + R + SELECT opens it anywhere (title, menus, race). The game thread stops inside rt_poll
  * while the menu is open (the game is paused, SPU output muted); the menu is drawn with pspdebug's 8x8 font into the
- * picture on screen. Every option takes effect at once; closing writes them to settings.txt. */
+ * picture on screen. Every option takes effect at once (the Media Engine at the next start); closing writes them to
+ * settings.txt. */
 #include <stdio.h>
 #include <string.h>
 #include <pspctrl.h>
@@ -11,17 +12,18 @@
 #include "game.h"
 #include "me.h"
 
-extern int g_show_fps, g_lr_shift, g_widescreen, g_tex_filter;
+extern int g_show_fps, g_lr_shift, g_widescreen, g_tex_filter, g_me_active;
+static int g_me_want = -1;   /* Media Engine setting for the next start (-1: as running) */
 extern volatile int g_spu_paused;
 
 #define COMBO (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT)
 
-enum { M_WS, M_FLT, M_FPS, M_LR, M_CLOSE, M_COUNT };
+enum { M_WS, M_FLT, M_FPS, M_LR, M_ME, M_CLOSE, M_COUNT };
 
 /* Only the menu's own keys are rewritten; every other line of settings.txt (test options) is kept. */
 static void save_settings(void)
 {
-    static const char *const KEYS[] = {"widescreen", "filter", "fps", "lr_shift"};
+    static const char *const KEYS[] = {"widescreen", "filter", "fps", "lr_shift", "me_gpu"};
     char path[300], keep[2048] = "", line[256];
     snprintf(path, sizeof path, "%ssettings.txt", g_basedir);
     FILE *f = fopen(path, "r");
@@ -45,6 +47,7 @@ static void save_settings(void)
     fputs(keep, f);
     fprintf(f, "filter=%d\n", g_tex_filter);
     fprintf(f, "widescreen=%d\nfps=%d\nlr_shift=%d\n", g_widescreen, g_show_fps, g_lr_shift);
+    fprintf(f, "me_gpu=%d\n", g_me_want >= 0 ? g_me_want : g_me_active);
     fclose(f);
     logf_("menu: settings saved (fps %d, lr_shift %d)\n", g_show_fps, g_lr_shift);
 }
@@ -56,6 +59,7 @@ static void toggle(int item)
     case M_WS: me_set_setting(&g_widescreen, g_widescreen ^ 1, 1); break;
     case M_FPS: me_set_setting(&g_show_fps, g_show_fps ^ 1, 0); break;
     case M_LR: g_lr_shift ^= 1; break;
+    case M_ME: g_me_want = (g_me_want >= 0 ? g_me_want : g_me_active) ^ 1; break;   /* takes effect at the next start */
     }
 }
 
@@ -66,8 +70,12 @@ static void draw(uint32_t *base, int sel)
     snprintf(v[M_WS], 40, "%s", g_widescreen ? "16:9" : "4:3");
     snprintf(v[M_FPS], 40, "%s", g_show_fps ? "on" : "off");
     snprintf(v[M_LR], 40, "%s", g_lr_shift ? "L2 / R2" : "L1 / R1");
+    {
+        int want = g_me_want >= 0 ? g_me_want : g_me_active;
+        snprintf(v[M_ME], 40, "%s%s", want ? "on" : "off", want != g_me_active ? " (next start)" : "");
+    }
     v[M_CLOSE][0] = 0;
-    static const char *const NAMES[M_COUNT] = {"Picture", "Texture filter", "FPS / CPU counter", "L / R buttons", "Close and save"};
+    static const char *const NAMES[M_COUNT] = {"Picture", "Texture filter", "FPS / CPU counter", "L / R buttons", "Media Engine (faster)", "Close and save"};
     pspDebugScreenSetBase(base);
     pspDebugScreenSetBackColor(0xFF301000);
     pspDebugScreenSetTextColor(0xFFFFFFFF);

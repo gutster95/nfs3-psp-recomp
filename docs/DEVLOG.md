@@ -365,3 +365,24 @@
 - The replay works (same scenes up to the end of the recording); a longer recording (a full race) would make it the
   realistic benchmark.
 - Converter page restyled for NFS (asphalt black, amber/orange accents, red/blue police light bar).
+
+## 2026-12-02 - Release PGO measured, ME switch in the menu, ME function profile, screenshots
+- scripts/build_psp.py: --pgo-gen / --pgo-use. Sources, objects and include dirs are passed relative to the project
+  (cwd = project), so GCC's per-function checksums (they include the source file name) match on every machine, and
+  the profile sits next to each object (plain -fprofile-use: the Windows-hosted GCC builds broken names for
+  -fprofile-use=<dir>, "dir\C:\...\x.gcda"). scripts/dev/pgo-release.sh us|eu: instrumented build in WSL (same GCC
+  15.2), gas-script race on the PSP, profile -> data/pgo/<profile>. Checked: 0 checksum mismatches in ge.c and
+  resident.c with the Windows compiler.
+- Result (PSP, gas script, 16:9, me_gpu=0, back to back): release -O2 52.2 fps, release -O2 + PGO 47.5. PGO is not
+  used by the converter and the profile is not committed (the earlier dev gain was -Os -> -O2 plus layout luck; the
+  16 KB I-cache makes the build layout swing results by ~10%).
+- In-game settings menu: "Media Engine (faster)" on/off, saved as me_gpu, takes effect at the next start (shows
+  "(next start)"). Same release build, gas script: ME off 49.9, ME on 58.3 fps. Default stays off. Not tested with
+  real buttons yet (scripted input does not reach the menu).
+- ME function profile (-finstrument-functions on the GPU path, ME_PROF/ME_FPROF, gas script): idle 37.5%, draw 15%,
+  submit 6.9%, setup_texture 4.5% (+ full 1.7, page_ver 1.3, clut_get 1.1, tex_page 1.0), exec 3.5%, cmd 3.2%.
+  No single hot spot; a bigger gain needs batching primitives with equal state into one draw.
+- Screenshots (build/shots/, not in git): US 16:9 with the user's recording, EU 16:9 gas script.
+- Known (EU, 16:9): in a long pause the picture switches to 4:3 with black side bands now and then - the paused
+  pictures have no GTE projections and count as 2D screens (WIDE_2D_SCREEN). The US pause stayed 16:9 in the same
+  test. To investigate.

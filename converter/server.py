@@ -339,6 +339,7 @@ def convert(keys: list[str], psp: str | None = None) -> None:
         JOB.say(f"== {ed.title} -> PSP/GAME/{ed.folder}")
         build = [sys.executable, str(ROOT / "scripts" / "build_psp.py"), "--pspdev", str(tc), "--gen",
                  str(paths(r)["gen"]), "--title", ed.title, "--out", str(ROOT / "build" / "release" / r["edition"])]
+        # no --pgo-use: a release profile (scripts/dev/pgo-release.sh) measured slower than plain -O2 (DEVLOG 2026-12-02)
         if icon:
             build += ["--icon", str(icon)]
         if pic:

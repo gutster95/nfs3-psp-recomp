@@ -5,6 +5,13 @@ and Linux.
     python scripts/build_psp.py --pspdev <toolchain dir> [--gen generated] [--title "..."] [--out build/release]
 
 Output: <out>/EBOOT.PBP. Work files: <work> (default build/psp-work).
+
+Profile-guided optimization (release builds): --pgo-use data/pgo/<profile> compiles with the profile shipped in the
+repository (scripts/dev/pgo-release.sh makes it: an instrumented build of this script, --pgo-gen, raced on a PSP).
+Sources, objects and include directories inside the project are passed as relative paths with the project as the
+working directory, so the profile matches on every machine (GCC's per-function checksums include the source file
+name) and the profile files can sit next to the objects (plain -fprofile-use; GCC's directory form builds broken
+names on Windows hosts).
 """
 
 from __future__ import annotations
@@ -20,7 +27,19 @@ from pathlib import Path
 
 PROJ = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
-RELEASE_GEN = "-O2 -DNFS3_NO_TRACE -DNFS3_GTE_OUTLINE"     # as scripts/dev/pgo.sh (release), without the profile
+RELEASE_GEN = "-O2 -DNFS3_NO_TRACE -DNFS3_GTE_OUTLINE"     # as scripts/dev/pgo.sh (release)
+PGO_GEN = ["-fprofile-generate=host0:/pgo", "-fprofile-update=single", "-DNFS3_PGO_GEN"]
+PGO_USE = ["-fprofile-use", "-fprofile-correction", "-fprofile-partial-training", "-Wno-missing-profile",
+           "-Wno-coverage-mismatch", "-Wno-error=coverage-mismatch"]
+
+
+def rel(p: Path | str) -> str:
+    """A path inside the project relative to it (with "/"), others as they are."""
+    p = Path(p).resolve()
+    try:
+        return p.relative_to(PROJ).as_posix()
+    except ValueError:
+        return str(p)
 LIBS = ["-lpspsdk", "-lpspgu", "-lpsputility", "-lpspaudio", "-lpspdebug", "-lpspdisplay", "-lpspge", "-lpsprtc",
         "-lpspctrl", "-lpsppower"]
 
@@ -59,7 +78,7 @@ def compile_all(tc: Toolchain, jobs: list[tuple[Path, Path, list[str]]], threads
 
     def one(job):
         s, o, f = job
-        run([tc.tool("psp-gcc"), *f, "-o", str(o), "-c", str(s)])
+        run([tc.tool("psp-gcc"), *f, "-o", rel(o), "-c", rel(s)], cwd=PROJ)
         Path(str(o) + ".flags").write_text(" ".join(f))
         return s.name
 
@@ -113,15 +132,21 @@ def me_library(tc: Toolchain, work: Path, threads: int) -> Path:
     return w
 
 
-def runtime(tc: Toolchain, gen: Path, work: Path, me: Path, gen_flags: str, rt_flags: str, threads: int) -> Path:
+def runtime(tc: Toolchain, gen: Path, work: Path, me: Path, gen_flags: str, rt_flags: str, threads: int,
+            pgo_gen: bool = False, pgo_use: Path | None = None) -> Path:
     """runtime/CMakeLists.txt: runtime + generated code of one disc (gen: its recompiled code with game.h) -> PRX."""
     if not (gen / "tables.c").exists() or not (gen / "game.h").exists():
         raise SystemExit(f"no recompiled code in {gen} (run: python -m nfs3psp recomp ...)")
-    w = (work / f"rt-{gen.name}").resolve()   # one object dir per disc: objects of another disc never mix in
+    # one object dir per disc and profile mode: objects of another disc or mode never mix in
+    w = (work / f"rt-{gen.name}{'-pgogen' if pgo_gen else '-pgo' if pgo_use else ''}").resolve()
     print(f"== runtime ({gen.name})")
-    base = [*tc.defs, f"-I{PROJ / 'runtime' / 'include'}", f"-I{PROJ / 'runtime' / 'src'}", f"-I{gen}",
-            f"-I{me / 'include'}", *tc.inc, "-DPSP", "-O2", "-G0", "-ffunction-sections", "-fno-strict-aliasing",
+    base = [*tc.defs, f"-I{rel(PROJ / 'runtime' / 'include')}", f"-I{rel(PROJ / 'runtime' / 'src')}", f"-I{rel(gen)}",
+            f"-I{rel(me / 'include')}", *tc.inc, "-DPSP", "-O2", "-G0", "-ffunction-sections", "-fno-strict-aliasing",
             "-Wall", "-Wno-unused-label", "-Wno-unused-variable"]
+    if pgo_gen:
+        base += PGO_GEN
+    if pgo_use:
+        base += PGO_USE
     rt_extra = shlex.split(rt_flags)
     jobs = []
     for s in sorted((PROJ / "runtime" / "src").glob("*.c")):
@@ -130,6 +155,20 @@ def runtime(tc: Toolchain, gen: Path, work: Path, me: Path, gen_flags: str, rt_f
     for s in sorted(gen.glob("*.c")):
         # the linker script places "*generated/*.c.obj" as a block (same object names as the CMake build)
         jobs.append((s, w / "generated" / (s.name + ".obj"), base + ["-w", *shlex.split(gen_flags)]))
+    if pgo_use:   # the profile next to each object (data/pgo/<profile>/<src|generated>/<file>.gcda)
+        n = 0
+        for s, o, _ in jobs:
+            g = pgo_use / o.parent.name / (s.name + ".gcda")
+            dst = o.parent / (s.name + ".gcda")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if g.exists():
+                if not dst.exists() or dst.read_bytes() != g.read_bytes():
+                    dst.write_bytes(g.read_bytes())
+                    o.unlink(missing_ok=True)       # recompile with the new profile
+                n += 1
+            elif dst.exists():
+                dst.unlink()
+        print(f"  profile: {n} of {len(jobs)} files from {rel(pgo_use)}")
     # the generated files are large: start them first so the pool stays busy
     jobs.sort(key=lambda j: -j[0].stat().st_size)
     headers = [*(PROJ / "runtime").glob("include/*.h"), *(PROJ / "runtime").glob("src/*.h"), *gen.glob("*.h")]
@@ -142,6 +181,7 @@ def runtime(tc: Toolchain, gen: Path, work: Path, me: Path, gen_flags: str, rt_f
     print("  link")
     run([tc.tool("psp-gcc"), *tc.inc, "-DPSP", *tc.libdirs, "-Wl,-zmax-page-size=128",
          f"-specs={tc.sdklib / 'prxspecs'}", f"-Wl,-q,-T{PROJ / 'runtime' / 'ld' / 'linkfile.prx'}",
+         *(PGO_GEN[:1] if pgo_gen else []),
          str(tc.sdklib / "prxexports.o"), *objs, "-o", str(elf),
          str(me / "libme-core.a"), str(me / "libme-core-lib.a"), *LIBS], cwd=w)
     run([tc.tool("psp-fixup-imports"), str(elf)])
@@ -170,6 +210,8 @@ def main() -> None:
     ap.add_argument("--icon", default=str(PROJ / "build" / "ICON0.PNG"), help="ICON0.PNG (scripts/make_eboot_images.py)")
     ap.add_argument("--pic", default=str(PROJ / "build" / "PIC1.PNG"), help="PIC1.PNG (scripts/make_eboot_images.py)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--pgo-gen", action="store_true", help="instrumented build (profile written to host0:/pgo on quit)")
+    ap.add_argument("--pgo-use", help="profile directory (data/pgo/<profile>); ignored when it does not exist")
     a = ap.parse_args()
     if not a.pspdev:
         raise SystemExit("--pspdev (or PSPDEV) is needed")
@@ -178,7 +220,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     me = me_library(tc, work, a.jobs)
-    prx = runtime(tc, Path(a.gen).resolve(), work, me, a.gen_flags, a.rt_flags, a.jobs)
+    pgo = Path(a.pgo_use).resolve() if a.pgo_use else None
+    if pgo and not pgo.is_dir():
+        print(f"  no profile in {a.pgo_use}: building without")
+        pgo = None
+    prx = runtime(tc, Path(a.gen).resolve(), work, me, a.gen_flags, a.rt_flags, a.jobs, a.pgo_gen, pgo)
     icon, pic = Path(a.icon), Path(a.pic)
     e = eboot(tc, prx, prx.parent, out, icon if icon.exists() else None, pic if pic.exists() else None, a.title)
     print(f"  -> {e} ({e.stat().st_size} bytes)")
