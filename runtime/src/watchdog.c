@@ -56,6 +56,17 @@ static int watchdog_thread(SceSize args, void *argp)
             told = t;
             dump("HANG", p, ++n);
         }
+        /* unattended test runs (settings.txt autoexit): a hang that lasts must not leave the PSP stuck in the game -
+         * back to PSPLink / the XMB (the game thread's own autoexit needs it to poll; a wait loop on the ME doesn't) */
+        extern int g_autoexit;
+        if (g_autoexit > 0 && t - since >= 8000000) {
+            extern void me_stop(void);
+            dump("HANG-EXIT", p, ++n);
+            logf_("watchdog: no progress for 8 s - quitting (autoexit run)\n");
+            me_stop();
+            sceKernelDelayThread(300000);    /* the log writer */
+            sceKernelExitGame();
+        }
     }
     return 0;
 }

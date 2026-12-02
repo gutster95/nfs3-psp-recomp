@@ -6,16 +6,19 @@
 <title>NFS3 PSP Converter</title>
 <style>
   :root {
-    --bg: #07090f;
-    --panel: #10151f;
-    --panel-hi: #161d2b;
-    --line: #232c3d;
-    --text: #eef2f8;
-    --muted: #8a96aa;
+    /* Hot Pursuit night: asphalt black, amber/orange accents, the police light bar (red/blue) as a highlight */
+    --bg: #0a0907;
+    --panel: #15130f;
+    --panel-hi: #1e1b15;
+    --line: #2f2a20;
+    --text: #f6f1e7;
+    --muted: #a59a84;
+    --amber: #ffb100;
+    --orange: #ff5f00;
     --red: #e3242b;
     --blue: #1d5bd8;
     --ok: #3ecf6e;
-    --warn: #f2b632;
+    --warn: #ffb100;
     --bad: #ff4b55;
     --font: "Arial Black", "Helvetica Neue", Arial, sans-serif;
     --body: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
@@ -26,7 +29,9 @@
   body {
     min-height: 100vh;
     background:
-      linear-gradient(180deg, rgba(29, 91, 216, .10), transparent 260px),
+      radial-gradient(ellipse 60% 220px at 15% 0, rgba(227, 36, 43, .16), transparent),
+      radial-gradient(ellipse 60% 220px at 85% 0, rgba(29, 91, 216, .16), transparent),
+      linear-gradient(180deg, rgba(255, 177, 0, .05), transparent 320px),
       repeating-linear-gradient(115deg, transparent 0 46px, rgba(255, 255, 255, .012) 46px 47px),
       var(--bg);
   }
@@ -36,14 +41,18 @@
   header { position: relative; padding: 18px 0 26px; }
   .stripes { display: flex; gap: 6px; margin-bottom: 14px; }
   .stripes span { height: 6px; transform: skewX(-24deg); }
-  .stripes .r { width: 120px; background: var(--red); }
-  .stripes .b { width: 70px; background: var(--blue); }
-  .stripes .w { width: 30px; background: var(--text); }
+  .stripes .r { width: 90px; background: var(--red); box-shadow: 0 0 14px rgba(227, 36, 43, .7); }
+  .stripes .b { width: 90px; background: var(--blue); box-shadow: 0 0 14px rgba(29, 91, 216, .7); }
+  .stripes .w { width: 150px; background: linear-gradient(90deg, var(--amber), var(--orange)); }
   h1 {
     margin: 0; font-family: var(--font); font-style: italic; font-weight: 900; letter-spacing: .5px;
     font-size: clamp(30px, 6vw, 54px); line-height: .95; text-transform: uppercase;
   }
-  h1 em { color: var(--red); font-style: italic; }
+  h1 em {
+    font-style: italic; color: var(--amber);
+    background: linear-gradient(180deg, #ffd65a, var(--amber) 45%, var(--orange));
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  }
   .sub { margin-top: 10px; color: var(--muted); font-size: 15px; max-width: 640px; line-height: 1.45; }
 
   /* section titles like the game's menu headers */
@@ -52,11 +61,11 @@
     font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 18px; letter-spacing: 1px;
   }
   .sec .num {
-    display: inline-grid; place-items: center; width: 34px; height: 28px; background: var(--red);
-    transform: skewX(-18deg); font-size: 16px;
+    display: inline-grid; place-items: center; width: 34px; height: 28px; color: #120d02;
+    background: linear-gradient(180deg, var(--amber), var(--orange)); transform: skewX(-18deg); font-size: 16px;
   }
   .sec .num b { transform: skewX(18deg); }
-  .sec::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, var(--line), transparent); }
+  .sec::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, rgba(255, 177, 0, .45), transparent); }
 
   /* disc cards */
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
@@ -70,6 +79,8 @@
   .card.ok::before { background: var(--ok); }
   .card.bad::before { background: var(--bad); }
   .card.busy::before { background: var(--warn); }
+  .card { border-top: 2px solid transparent; }
+  .card.ok { border-top-color: rgba(62, 207, 110, .35); }
   .card h3 {
     margin: 0 0 2px; font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 20px;
   }
@@ -99,15 +110,16 @@
   /* buttons: slanted like menu buttons */
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 12px 26px; border: 0; cursor: pointer; color: #fff; background: var(--blue);
+    padding: 12px 26px; border: 0; cursor: pointer; color: var(--amber); background: #26221a;
+    box-shadow: inset 0 0 0 1px rgba(255, 177, 0, .45);
     font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 15px; letter-spacing: .5px;
     clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
     transition: filter .15s, transform .1s;
   }
   .btn:hover:not(:disabled) { filter: brightness(1.15); }
   .btn:active:not(:disabled) { transform: translateY(1px); }
-  .btn:disabled, .btn.red:disabled { background: #2a3242; color: #6c778a; cursor: not-allowed; }
-  .btn.red { background: var(--red); }
+  .btn:disabled, .btn.red:disabled { background: #24211b; color: #6f6656; box-shadow: none; cursor: not-allowed; }
+  .btn.red { color: #120d02; background: linear-gradient(180deg, #ffd65a, var(--amber) 40%, var(--orange)); box-shadow: none; }
   .btn.big { padding: 18px 42px; font-size: 20px; }
   .btn.small { padding: 8px 18px; font-size: 12px; }
 
@@ -124,8 +136,8 @@
   /* progress: tachometer-style segmented bar */
   .tacho { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin: 16px 0 8px; }
   .tacho i { height: 22px; background: var(--line); transform: skewX(-18deg); transition: background .2s; }
-  .tacho i.on { background: var(--blue); }
-  .tacho i.on.hot { background: var(--red); }
+  .tacho i.on { background: var(--amber); box-shadow: 0 0 8px rgba(255, 177, 0, .5); }
+  .tacho i.on.hot { background: var(--red); box-shadow: 0 0 8px rgba(227, 36, 43, .6); }
   .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
   .step {
     background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; font-size: 13px;

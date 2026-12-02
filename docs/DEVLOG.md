@@ -353,3 +353,15 @@
 - third_party/me-custom-core (MIT) vendored from the GT2 port (identical to the sources the WSL build used).
 - Headless test through the API (both ISOs): identified, converted in one run. The converter's PRXs on the PSP
   (gas script, 16:9, me_gpu=0, release -O2 without PGO): USA race 54.0 fps average (min 28), Europe 51.7 (min 33).
+
+## 2026-12-02 - me_cached on hardware, replay benchmark, watchdog exit
+- Watchdog: in autoexit runs a hang of 8 s without polls (e.g. the game thread spinning on the ME) writes
+  HANG-EXIT to ms0:/nfs3hang.txt, stops the ME and quits back to PSPLink - unattended runs can't leave the PSP stuck.
+- me_cached=1 on the PSP (ME, 16:9, non-PGO): no hang, no visible difference in the log. Gas script: both 59.5 fps
+  (capped). User recording (play=1, rec.txt): the recording ends at pad read 2973 (vblank ~2983, ~50 s: menus + ~20 s
+  of racing); after that the runs diverge (no input), so only the recorded part compares: per-2-s fps
+  47 46 37 34 30 32 34 35 38 44 42 (cached 0) vs 47 38 37 34 30 32 34 36 39 49 54 (cached 1) - no measurable gain;
+  the dips to ~30 are the ~45k prims/s ME throughput limit (85-95k prims per 2 s window). me_cached stays opt-in.
+- The replay works (same scenes up to the end of the recording); a longer recording (a full race) would make it the
+  realistic benchmark.
+- Converter page restyled for NFS (asphalt black, amber/orange accents, red/blue police light bar).
