@@ -79,7 +79,29 @@ US = Profile(
     },
 )
 
-PROFILES = {p.name: p for p in (US,)}
+
+def _rekey(d: dict[tuple[str, int], str], amap: dict[int, int]) -> dict[tuple[str, int], str]:
+    """Hook / override sites of a derived profile: the reference's C code at the mapped addresses (derive.py checked
+    that the instruction is identical and the masked code around it the same, so the register numbers hold)."""
+    return {(mod, amap[a]): code for (mod, a), code in d.items()}
+
+
+# Europe (SLES-01154): derived from US by `python -m nfs3psp derive` (0 problems). PAL: the game counts 20 ms per
+# vblank. Memory profile data/memprof/eu: the US profile mapped by derive (1254 of 1271 functions with identical
+# bodies) plus an own EU run - the mapped one alone hung at boot: libgpu's queue function (EU 0x800D002C) polls
+# GPUSTAT on a path the US run never took, so the US profile had it as "no I/O" (the flags of both are OR-ed).
+EU = replace(
+    US,
+    name="eu", exe="SLES_011.54",
+    entry=0x800C6D58, resident_text=(0x800496D8, 0x800F3FC8), setjmp=0x800CCD04, ovl_loader=0x8008B27C,
+    exe_lba=171, hud_ot=0x80129DD0, pal=True,
+    hooks=_rekey(US.hooks, {0x800CC300: 0x800CC3B0, 0x800CC430: 0x800CC4E0}),
+    overrides=_rekey(US.overrides, {0x800AFCD8: 0x800AFD10, 0x800AFCE0: 0x800AFD18, 0x800AFD4C: 0x800AFD84,
+                                    0x800AFD5C: 0x800AFD94, 0x800AFDDC: 0x800AFE14, 0x800AFDEC: 0x800AFE24,
+                                    0x800AFE20: 0x800AFE58, 0x800AFE30: 0x800AFE68}),
+)
+
+PROFILES = {p.name: p for p in (US, EU)}
 
 
 @dataclass
@@ -109,9 +131,9 @@ class Disc:
 DISCS = {d.sha1: d for d in (
     Disc("a4c5e5a54f63e04d2a93b170749f9d5261afb879", "us", "usa", "Need for Speed III: Hot Pursuit (USA) SLUS-00620",
          code="8485b8d1dbf6c747f1b279d0763ef359671f9026"),
+    Disc("1a6811b33f322bd15b0d48db72bd36a27de1501d", "eu", "eur",
+         "Need for Speed III: Hot Pursuit (Europe) SLES-01154", code="6125acb8288b9bca1280bb14cca8d55b0040122e"),
 )}
-# Europe (SLES-01154, bin sha1 1a6811b33f322bd15b0d48db72bd36a27de1501d, code 6125acb8288b9bca1280bb14cca8d55b0040122e):
-# profile still to be derived from US.
 CURRENT = US
 
 

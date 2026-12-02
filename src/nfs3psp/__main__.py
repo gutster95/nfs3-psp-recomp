@@ -127,6 +127,11 @@ def cmd_unecm(args: argparse.Namespace) -> None:
     cmd(args)
 
 
+def cmd_derive(args: argparse.Namespace) -> None:
+    from .derive import cmd
+    cmd(args)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="nfs3psp")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -161,6 +166,13 @@ def main() -> None:
     r.add_argument("--edition", help="edition (profiles.py EDITIONS: PSP folder, save data); needed when the "
                                      "profile belongs to several")
     r.set_defaults(func=cmd_recomp)
+    d = sub.add_parser("derive", help="derive the profile of another build from a known one (code signatures)")
+    d.add_argument("--ref", default="us", choices=sorted(PROFILES))
+    d.add_argument("--ref-files", default="extracted-US/files")
+    d.add_argument("--files", default="extracted-EU/files")
+    d.add_argument("--name", default="eu")
+    d.add_argument("--memprof-out", help="map the reference's memory profiles into this folder")
+    d.set_defaults(func=cmd_derive)
     for name, fn, hlp in (("disasm", cmd_disasm, "disassemble main EXE or an overlay"),
                           ("analyze", cmd_analyze, "function discovery, BIOS stubs, I/O accesses")):
         c = sub.add_parser(name, help=hlp)

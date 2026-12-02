@@ -325,3 +325,20 @@
 - me_cached=1 (opt-in, untested on hardware): the ME writes display lists and vertices through its cache and writes
   them back per list (vflush_me / me_list_end) instead of uncached stores.
 - data/bench/rec-user-race.txt: the user's input recording (menus + a real race) as the new benchmark.
+
+## 2026-12-02 - Europe (SLES-01154)
+- `python -m nfs3psp derive` (derive.py + sigmap.py from the GT2 port): every code address of the US profile is
+  found in the EU code by masked instruction signatures; hook / override sites need the identical instruction and
+  the same masked code around them. 0 problems: entry 0x800C6D58, resident text 0x800496D8-0x800F3FC8, setjmp stub
+  0x800CCD04, overlay loader 0x8008B27C, overlay window unchanged (FRONT.BIN differs but holds no profile
+  addresses), VSync hooks 0x800CC3B0 / 0x800CC4E0, the 8 16:9 culling compares 0x800AFD10-0x800AFE68 (+0x38),
+  HUD OT 0x80129DD0 (from the lui/addiu pairs that build it), EXE LBA 171. Profile `eu` = US with these, pal=True.
+- --memprof-out maps the US memory profile (functions with identical masked bodies only: 1254 of 1271). That alone
+  hung the EU build at boot: libgpu's queue function (EU 0x800D002C) polls GPUSTAT bit 26 on a path the US
+  profile run never took (a libgpu flag set later on US), so it had unchecked accesses and read RAM. An own EU run
+  (PPSSPP, NFS3_MEMPROF, gas script) is OR-ed with the mapped one: exactly this function differed. 1306 functions
+  unchecked, 66 with I/O. (The same latent hazard exists for any profile: functions are flagged by what one run saw.)
+- EU build: generated-eu/, build/nfs3-eu, build/NFS3-EU.PAK. PPSSPP: boot -> race. PSP (PSPLink, NFS3_SUB=eu
+  scripts/psp-run.sh runs host0:/eu with its own pack over USB, gas script, 4:3/16:9 widescreen=1, me_gpu=0):
+  race 51.2 fps average (min 32, max 64), 50 Hz vblanks (120 vblanks = 2.4 s), clean autoexit.
+- scripts/dev/run-ppsspp.ps1 -Region eu.

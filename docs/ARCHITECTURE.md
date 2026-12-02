@@ -19,6 +19,12 @@ PSP: ms0:/PSP/GAME/NFS3PSP/{EBOOT.PBP, NFS3.PAK}
 - `profiles.py`: one **profile** per game build (text ranges, overlay loader, entry, hooks/overrides at that
   build's addresses, PAL, memory profile) and one **edition** per PSP folder (folder, title, save name). Discs are
   identified by a code id (SHA-1 over the EXE + FRONT.BIN).
+- Versions: USA SLUS-00620 (profile `us`, edition `usa`, folder NFS3PSP) and Europe SLES-01154 (profile `eu`,
+  edition `eur`, folder NFS3PSPEU, PAL: 50 Hz vblanks). `derive.py` + `sigmap.py` derive a profile from a known one
+  by masked instruction signatures (code moved by a few bytes; data addresses read from the lui/addiu pairs that
+  build them; hook/override sites must be bit-identical with the same masked code around). A memory profile is
+  never only mapped from another build: each build gets its own profile run (functions are flagged by the paths
+  one run took), OR-ed with the mapped one.
 - `program.py`, `analysis.py`: partition every module into functions, separate code from data, switch tables.
 - `recomp.py` + `regflow.py` + `flagflow.py`: MIPS -> C (below). Emits one `.c` per module, `funcs.h`, `tables.c`
   (address -> function per module) and `game.h` (the profile's constants for the runtime: no per-version `#ifdef`s).

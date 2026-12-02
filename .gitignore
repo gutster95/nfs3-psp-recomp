@@ -11,6 +11,7 @@ extracted-*/
 input/
 build/
 generated/
+generated-*/
 output/
 Images/
 Pics/
