@@ -5,218 +5,269 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NFS3 PSP Converter</title>
 <style>
+  /* Hot Pursuit at night: asphalt, sodium-yellow lane markings, a police light bar. Deliberately not the GT2
+     converter's look (no skewed menu bars, no tachometer segments). */
   :root {
-    /* Hot Pursuit night: asphalt black, amber/orange accents, the police light bar (red/blue) as a highlight */
-    --bg: #0a0907;
-    --panel: #15130f;
-    --panel-hi: #1e1b15;
-    --line: #2f2a20;
-    --text: #f6f1e7;
-    --muted: #a59a84;
-    --amber: #ffb100;
-    --orange: #ff5f00;
-    --red: #e3242b;
-    --blue: #1d5bd8;
-    --ok: #3ecf6e;
-    --warn: #ffb100;
-    --bad: #ff4b55;
-    --font: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+    --night: #05070c;
+    --asphalt: #0d1016;
+    --asphalt-hi: #151a23;
+    --edge: #262d3a;
+    --text: #f3f5f8;
+    --muted: #8b94a5;
+    --yellow: #ffd21f;
+    --yellow-dim: #b38f00;
+    --siren-r: #ff2338;
+    --siren-b: #2a6dff;
+    --ok: #39d98a;
+    --bad: #ff4f5e;
+    --head: Impact, "Haettenschweiler", "Arial Narrow Bold", "Franklin Gothic Heavy", sans-serif;
     --body: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-    --mono: "Consolas", "SF Mono", "Menlo", monospace;
+    --mono: Consolas, "SF Mono", Menlo, monospace;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--body); }
-  body {
-    min-height: 100vh;
-    background:
-      radial-gradient(ellipse 60% 220px at 15% 0, rgba(227, 36, 43, .16), transparent),
-      radial-gradient(ellipse 60% 220px at 85% 0, rgba(29, 91, 216, .16), transparent),
-      linear-gradient(180deg, rgba(255, 177, 0, .05), transparent 320px),
-      repeating-linear-gradient(115deg, transparent 0 46px, rgba(255, 255, 255, .012) 46px 47px),
-      var(--bg);
-  }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 28px 16px 64px; }
+  html { background: var(--night); }
+  body { margin: 0; color: var(--text); font-family: var(--body); }
+  body { min-height: 100vh; overflow-x: hidden; position: relative; }
 
-  /* header: menu bar with racing stripes */
-  header { position: relative; padding: 18px 0 26px; }
-  .stripes { display: flex; gap: 6px; margin-bottom: 14px; }
-  .stripes span { height: 6px; transform: skewX(-24deg); }
-  .stripes .r { width: 90px; background: var(--red); box-shadow: 0 0 14px rgba(227, 36, 43, .7); }
-  .stripes .b { width: 90px; background: var(--blue); box-shadow: 0 0 14px rgba(29, 91, 216, .7); }
-  .stripes .w { width: 150px; background: linear-gradient(90deg, var(--amber), var(--orange)); }
-  h1 {
-    margin: 0; font-family: var(--font); font-style: italic; font-weight: 900; letter-spacing: .5px;
-    font-size: clamp(30px, 6vw, 54px); line-height: .95; text-transform: uppercase;
+  /* scenery: siren glow at the top, a highway vanishing into the dark at the bottom */
+  .sky {
+    position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    background:
+      radial-gradient(ellipse 45% 260px at 0% 0%, rgba(255, 35, 56, .22), transparent 70%),
+      radial-gradient(ellipse 45% 260px at 100% 0%, rgba(42, 109, 255, .22), transparent 70%),
+      linear-gradient(180deg, #070a12 0%, var(--night) 55%, #020305 100%);
+    animation: siren 1.6s steps(1) infinite;
   }
-  h1 em {
-    font-style: italic; color: var(--amber);
-    background: linear-gradient(180deg, #ffd65a, var(--amber) 45%, var(--orange));
+  @keyframes siren {
+    0% { filter: hue-rotate(0deg) brightness(1); }
+    50% { filter: brightness(.75); }
+  }
+  /* the highway: a trapezoid with a moving dashed centre line, faded into the night at the horizon */
+  .road {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 34vh; z-index: -1; pointer-events: none; opacity: .5;
+    background: linear-gradient(90deg, rgba(255,255,255,.18) 0 .6%, transparent .6% 99.4%, rgba(255,255,255,.18) 99.4%), linear-gradient(180deg, #0b0e14, #161b24);
+    clip-path: polygon(47% 0, 53% 0, 100% 100%, 0 100%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, .55) 35%, #000 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, .55) 35%, #000 100%);
+  }
+  .road::before { content: ""; position: absolute; top: 0; bottom: 0; }
+  .road::before {        /* centre line */
+    left: 50%; width: 1.4%; transform: translateX(-50%);
+    background: repeating-linear-gradient(180deg, rgba(255, 210, 31, .55) 0 34px, transparent 34px 80px);
+    clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%);
+    animation: drive .5s linear infinite;
+  }
+  @keyframes drive { to { background-position: 0 80px; } }
+  @media (prefers-reduced-motion: reduce) { .sky, .road::before, .bar-light i { animation: none !important; } }
+
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 16px 140px; }
+
+  /* header: light bar + wordmark */
+  .bar-light { display: grid; grid-template-columns: 1fr 1fr; height: 8px; margin: 0 -16px 0; }
+  .bar-light i { display: block; }
+  .bar-light .r { background: var(--siren-r); box-shadow: 0 0 22px 4px rgba(255, 35, 56, .7); animation: flashR .8s steps(1) infinite; }
+  .bar-light .b { background: var(--siren-b); box-shadow: 0 0 22px 4px rgba(42, 109, 255, .7); animation: flashB .8s steps(1) infinite; }
+  @keyframes flashR { 50% { opacity: .15; box-shadow: none; } }
+  @keyframes flashB { 0% { opacity: .15; box-shadow: none; } 50% { opacity: 1; } }
+  header { padding: 40px 0 10px; text-align: left; }
+  .kicker {
+    font-family: var(--head); letter-spacing: 6px; font-size: 14px; color: var(--yellow); text-transform: uppercase;
+  }
+  h1 {
+    margin: 6px 0 0; font-family: var(--head); font-weight: 400; text-transform: uppercase; line-height: .88;
+    font-size: clamp(34px, 10.5vw, 104px); letter-spacing: 1px;
+    background: linear-gradient(180deg, #ffffff 0%, #d9dee7 46%, #7b8597 50%, #c9d0db 58%, #ffffff 100%);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .6));
+  }
+  h1 span {
+    background: linear-gradient(180deg, #fff6b0 0%, var(--yellow) 45%, #e0a800 52%, var(--yellow) 100%);
     -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
   }
-  .sub { margin-top: 10px; color: var(--muted); font-size: 15px; max-width: 640px; line-height: 1.45; }
+  .sub { margin-top: 14px; color: var(--muted); font-size: 15px; max-width: 600px; line-height: 1.5; }
 
-  /* section titles like the game's menu headers */
-  .sec {
-    display: flex; align-items: center; gap: 12px; margin: 34px 0 14px;
-    font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 18px; letter-spacing: 1px;
+  /* checkpoints */
+  .cp { margin: 44px 0 14px; display: flex; align-items: baseline; gap: 14px; }
+  .cp .tag {
+    font-family: var(--head); font-size: 13px; letter-spacing: 3px; color: #000; background: var(--yellow);
+    padding: 3px 10px 2px; text-transform: uppercase;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
   }
-  .sec .num {
-    display: inline-grid; place-items: center; width: 34px; height: 28px; color: #120d02;
-    background: linear-gradient(180deg, var(--amber), var(--orange)); transform: skewX(-18deg); font-size: 16px;
-  }
-  .sec .num b { transform: skewX(18deg); }
-  .sec::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, rgba(255, 177, 0, .45), transparent); }
+  .cp h2 { margin: 0; font-family: var(--head); font-weight: 400; font-size: 28px; text-transform: uppercase; letter-spacing: 1px; }
+  .cp .chev { color: var(--yellow); font-family: var(--body); font-weight: 900; font-size: 24px; letter-spacing: 1px; opacity: .85; }
 
-  /* disc cards */
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-  .card {
-    position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
-    padding: 18px 18px 16px; overflow: hidden;
+  .panel {
+    position: relative; background: linear-gradient(180deg, var(--asphalt-hi), var(--asphalt));
+    border: 1px solid var(--edge); padding: 18px 20px;
+    clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px));
   }
-  .card::before {
-    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--line);
+  .panel::before {   /* yellow lane line on the left */
+    content: ""; position: absolute; left: 0; top: 0; bottom: 22px; width: 4px; background: var(--edge);
   }
-  .card.ok::before { background: var(--ok); }
-  .card.bad::before { background: var(--bad); }
-  .card.busy::before { background: var(--warn); }
-  .card { border-top: 2px solid transparent; }
-  .card.ok { border-top-color: rgba(62, 207, 110, .35); }
-  .card h3 {
-    margin: 0 0 2px; font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 20px;
-  }
-  .card .tag { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
-  .card .file { font-family: var(--mono); font-size: 12px; color: var(--muted); word-break: break-all; min-height: 18px; }
-  .state { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 600; font-size: 14px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
-  .ok .dot { background: var(--ok); } .bad .dot { background: var(--bad); } .busy .dot { background: var(--warn); }
-  .bar { height: 4px; background: var(--line); margin-top: 10px; border-radius: 2px; overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--warn); transition: width .2s; }
-  .ok .bar i { background: var(--ok); } .bad .bar i { background: var(--bad); }
-  select {
-    width: 100%; margin-top: 6px; padding: 8px; background: var(--panel-hi); color: var(--text);
-    border: 1px solid var(--line); border-radius: 3px; font-family: var(--mono); font-size: 12px;
-  }
+  .panel.ok::before { background: var(--ok); } .panel.bad::before { background: var(--bad); }
+  .panel.busy::before { background: var(--yellow); }
 
+  .note { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin: 0 0 12px; }
+  .note code, .path {
+    font-family: var(--mono); font-size: 12px; background: #1b212c; padding: 1px 6px; color: var(--text); word-break: break-all;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   input[type=text] {
-    flex: 1; min-width: 220px; padding: 9px 10px; background: var(--panel-hi); color: var(--text);
-    border: 1px solid var(--line); border-radius: 3px; font-family: var(--mono); font-size: 12px;
+    flex: 1; min-width: 0; padding: 11px 12px; background: #080a0f; color: var(--text); border: 1px solid var(--edge);
+    border-bottom: 2px solid var(--yellow-dim); font-family: var(--mono); font-size: 12.5px; outline: none;
   }
-  .x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; float: right; }
+  input[type=text]:focus { border-bottom-color: var(--yellow); }
+  .x { position: absolute; right: 30px; top: 12px; background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 15px; }
   .x:hover { color: var(--bad); }
-  .pathrow { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-  .pathrow input { min-width: 0; }
+  .disc-title { font-family: var(--head); font-size: 22px; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 2px; }
+  .disc-sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .state { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-weight: 600; font-size: 14px; }
+  .lamp { width: 12px; height: 12px; border-radius: 50%; background: #39404d; flex: none; }
+  .ok .lamp { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .bad .lamp { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+  .busy .lamp { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); }
+  .meter { height: 3px; background: #1b212c; margin-top: 12px; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--yellow); transition: width .2s; }
+  .ok .meter i { background: var(--ok); } .bad .meter i { background: var(--bad); }
   .found { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .status { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .status.ok .lamp { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .status.bad .lamp { background: var(--yellow); box-shadow: 0 0 10px var(--yellow); }
 
-  /* buttons: slanted like menu buttons */
+  /* buttons: cut corner, yellow on black like the game's selection bar */
   .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-    padding: 12px 26px; border: 0; cursor: pointer; color: var(--amber); background: #26221a;
-    box-shadow: inset 0 0 0 1px rgba(255, 177, 0, .45);
-    font-family: var(--font); font-style: italic; text-transform: uppercase; font-size: 15px; letter-spacing: .5px;
-    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-    transition: filter .15s, transform .1s;
+    display: inline-flex; align-items: center; gap: 10px; padding: 11px 20px; border: 1px solid var(--edge);
+    background: #1b212c; color: var(--text); cursor: pointer; font-family: var(--head); font-size: 15px;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+    transition: background .15s, color .15s;
   }
-  .btn:hover:not(:disabled) { filter: brightness(1.15); }
-  .btn:active:not(:disabled) { transform: translateY(1px); }
-  .btn:disabled, .btn.red:disabled { background: #24211b; color: #6f6656; box-shadow: none; cursor: not-allowed; }
-  .btn.red { color: #120d02; background: linear-gradient(180deg, #ffd65a, var(--amber) 40%, var(--orange)); box-shadow: none; }
-  .btn.big { padding: 18px 42px; font-size: 20px; }
-  .btn.small { padding: 8px 18px; font-size: 12px; }
-
-  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  .note { color: var(--muted); font-size: 13px; line-height: 1.5; }
-  .note code, .path { font-family: var(--mono); font-size: 12px; background: var(--panel-hi); padding: 2px 6px; border-radius: 3px; color: var(--text); word-break: break-all; }
-
-  .status {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px;
-    display: flex; gap: 12px; align-items: center;
+  .btn:hover:not(:disabled) { background: #262e3c; color: var(--yellow); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn.go {
+    padding: 18px 38px; font-size: 26px; letter-spacing: 3px; color: #000; border: 0;
+    background: linear-gradient(180deg, #ffe36a, var(--yellow) 50%, #f0b800);
+    clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%);
   }
-  .status.ok .dot { background: var(--ok); } .status.bad .dot { background: var(--warn); }
+  .btn.go::after { content: "\203A\203A\203A"; font-family: var(--body); font-weight: 900; font-size: 24px; letter-spacing: 1px; margin-left: 4px; }
+  .btn.go:hover:not(:disabled) { color: #000; background: linear-gradient(180deg, #fff09a, #ffe03a 50%, var(--yellow)); }
+  .btn.go:disabled { background: #2a2f39; color: #697284; opacity: 1; }
 
-  /* progress: tachometer-style segmented bar */
-  .tacho { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; margin: 16px 0 8px; }
-  .tacho i { height: 22px; background: var(--line); transform: skewX(-18deg); transition: background .2s; }
-  .tacho i.on { background: var(--amber); box-shadow: 0 0 8px rgba(255, 177, 0, .5); }
-  .tacho i.on.hot { background: var(--red); box-shadow: 0 0 8px rgba(227, 36, 43, .6); }
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
-  .step {
-    background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; font-size: 13px;
-    display: flex; align-items: center; gap: 8px;
+  /* the race: speedometer + checkpoint list */
+  .race { display: grid; grid-template-columns: 230px 1fr; gap: 22px; align-items: center; margin-top: 22px; }
+  .gauge { position: relative; width: 230px; height: 186px; }
+  .gauge svg { width: 230px; height: 150px; overflow: visible; }
+  .gauge .val {
+    position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-family: var(--head); font-size: 34px;
+    color: var(--yellow); text-shadow: 0 0 12px rgba(255, 210, 31, .45);
   }
-  .step.run { border-color: var(--warn); } .step.run .dot { background: var(--warn); animation: pulse 1s infinite; }
-  .step.done .dot { background: var(--ok); }
-  @keyframes pulse { 50% { opacity: .3; } }
+  .gauge .val small { font-size: 13px; color: var(--muted); letter-spacing: 2px; margin-left: 4px; }
+  #needle { transition: transform .4s cubic-bezier(.3, 1.4, .5, 1); transform-origin: 115px 120px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .steps li {
+    display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 10px; padding: 7px 10px;
+    background: rgba(13, 16, 22, .85); border-left: 3px solid var(--edge); font-size: 14px;
+  }
+  .steps li b { font-family: var(--head); font-weight: 400; font-size: 17px; color: var(--muted); text-align: center; }
+  .steps li.run { border-left-color: var(--yellow); }
+  .steps li.run b { color: var(--yellow); animation: blink 1s steps(1) infinite; }
+  .steps li.done { border-left-color: var(--ok); color: var(--muted); }
+  .steps li.done b {   /* checkered flag */
+    color: transparent; width: 22px; height: 14px; justify-self: center;
+    background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 7px 7px;
+  }
+  @keyframes blink { 50% { opacity: .3; } }
   pre.log {
-    background: #05070b; border: 1px solid var(--line); color: #b9c4d6; font-family: var(--mono); font-size: 12px;
-    line-height: 1.45; padding: 12px; height: 240px; overflow: auto; white-space: pre-wrap; margin: 12px 0 0;
+    background: #030406; border: 1px solid var(--edge); color: #aeb8c8; font-family: var(--mono); font-size: 12px;
+    line-height: 1.45; padding: 12px; height: 220px; overflow: auto; white-space: pre-wrap; margin: 18px 0 0;
   }
   pre.log:empty { display: none; }
-  .done {
-    display: none; margin-top: 18px; padding: 20px; border: 1px solid var(--ok); background: rgba(62, 207, 110, .07);
+  .finish, .busted { display: none; margin-top: 20px; padding: 20px 22px; }
+  .finish { border: 1px solid var(--ok); background: rgba(57, 217, 138, .07); }
+  .finish h3, .busted h3 { margin: 0 0 8px; font-family: var(--head); font-weight: 400; font-size: 30px; letter-spacing: 2px; text-transform: uppercase; }
+  .finish h3 { color: var(--ok); }
+  .busted { border: 1px solid var(--bad); background: rgba(255, 79, 94, .08); }
+  .busted h3 { color: var(--bad); }
+  .busted p { margin: 0; font-family: var(--mono); font-size: 13px; }
+  footer { margin-top: 56px; color: var(--muted); font-size: 12px; line-height: 1.6; border-top: 1px dashed var(--edge); padding-top: 16px; }
+  @media (max-width: 620px) {
+    .race { grid-template-columns: 1fr; justify-items: center; }
+    .steps { width: 100%; }
+    .btn.go { width: 100%; justify-content: center; }
+    .row input[type=text] { flex-basis: 100%; }
   }
-  .done h3 { margin: 0 0 8px; font-family: var(--font); font-style: italic; text-transform: uppercase; color: var(--ok); }
-  .error { display: none; margin-top: 18px; padding: 16px; border: 1px solid var(--bad); background: rgba(255, 75, 85, .08); }
-  footer { margin-top: 48px; color: var(--muted); font-size: 12px; line-height: 1.6; border-top: 1px solid var(--line); padding-top: 16px; }
-  @media (max-width: 560px) { .btn.big { width: 100%; } .tacho { grid-template-columns: repeat(12, 1fr); } }
 </style>
 </head>
 <body>
+<div class="sky"></div>
+<div class="road"></div>
 <div class="wrap">
+  <div class="bar-light"><i class="r"></i><i class="b"></i></div>
   <header>
-    <div class="stripes"><span class="r"></span><span class="b"></span><span class="w"></span></div>
-    <h1>NFS III <em>PSP</em><br>Converter</h1>
-    <div class="sub">Turns your own Need for Speed III: Hot Pursuit disc into a native PSP version. Everything is built
-      here, on your computer, from your disc - nothing of the game is downloaded.</div>
+    <div class="kicker">Hot Pursuit &middot; PSP converter</div>
+    <h1>Need for <span>Speed III</span></h1>
+    <div class="sub">Builds a native PSP version from your own Need for Speed III: Hot Pursuit disc. Everything happens
+      on this computer - nothing of the game is downloaded.</div>
   </header>
 
-  <div class="sec"><span class="num"><b>1</b></span>Your disc</div>
-  <p class="note">Pick the disc image: <code>.cue</code>, <code>.bin</code> or <code>.bin.ecm</code> (the files are only
-    read, never changed). It is checked at once. Supported: the USA version (SLUS-00620) and the European version
-    (SLES-01154, English, French, German, Spanish, Italian, Swedish). Each version gets its own PSP folder and save
-    data (<code>NFS3PSP</code>, <code>NFS3PSPEU</code>).</p>
-  <p class="note" id="pickMsg"></p>
-  <div class="cards">
-    <div class="card" id="card-a">
-      <button class="x" data-w="a" title="Remove">&#x2715;</button>
-      <h3>Disc</h3><div class="tag">USA or Europe</div>
-      <div class="pathrow">
-        <input type="text" id="path-a" placeholder="Path of the .cue / .bin / .bin.ecm">
-        <button class="btn small" id="pick-a">Choose...</button>
-      </div>
-      <div class="state"><span class="dot"></span><span class="txt">No disc chosen</span></div>
-      <div class="bar"><i></i></div>
+  <div class="cp"><span class="tag">Checkpoint 1</span><h2>Your disc</h2><span class="chev">&rsaquo;&rsaquo;&rsaquo;</span></div>
+  <div class="panel" id="card-a">
+    <button class="x" data-w="a" title="Remove">&#x2715;</button>
+    <div class="disc-title">Disc image</div>
+    <div class="disc-sub">USA (SLUS-00620) or Europe (SLES-01154) &middot; <code>.cue</code>, <code>.bin</code> or <code>.bin.ecm</code> &middot; only read, never changed</div>
+    <div class="row">
+      <input type="text" id="path-a" placeholder="Path of the disc image">
+      <button class="btn" id="pick-a">Browse</button>
     </div>
+    <div class="state"><span class="lamp"></span><span class="txt">No disc chosen</span></div>
+    <div class="meter"><i></i></div>
+    <p class="note" id="pickMsg" style="margin:10px 0 0"></p>
+  </div>
+  <p class="note" style="margin-top:12px">Each version gets its own PSP folder and save data: <code>NFS3PSP</code> (USA),
+    <code>NFS3PSPEU</code> (Europe).</p>
+
+  <div class="cp"><span class="tag">Checkpoint 2</span><h2>Your PSP</h2><span class="chev">&rsaquo;&rsaquo;&rsaquo;</span></div>
+  <div class="panel">
+    <p class="note">Connect the PSP by USB and start <b>USB Connection</b>, then pick its memory stick - the game is
+      installed right after the build. An update only copies what changed (usually just the start file, not the
+      470 MB data pack); saves and settings stay. Leave it empty to only build the folder on this computer.</p>
+    <div class="row">
+      <input type="text" id="psp" placeholder="Memory stick, e.g. E:\ or /Volumes/Untitled">
+      <button class="btn" id="pickPsp">Browse</button>
+      <button class="btn" id="findPsp">Find PSP</button>
+    </div>
+    <div class="found" id="found"></div>
   </div>
 
-  <div class="sec"><span class="num"><b>2</b></span>Your PSP</div>
-  <p class="note">Connect the PSP by USB and start <b>USB Connection</b> in its settings menu, then pick the memory
-    stick. The converter installs the game there right after converting. If the game is already on the PSP, only the
-    files that changed are copied - usually just the start file, not the 470 MB data pack. Your save data and settings
-    stay. Leave this empty to just build the folder on your computer.</p>
+  <div class="cp"><span class="tag">Checkpoint 3</span><h2>Toolchain</h2><span class="chev">&rsaquo;&rsaquo;&rsaquo;</span></div>
+  <div class="panel"><div class="status" id="tool"><span class="lamp"></span><span class="txt">Checking...</span></div></div>
+
+  <div class="cp"><span class="tag">Finish</span><h2>Build it</h2><span class="chev">&rsaquo;&rsaquo;&rsaquo;</span></div>
+  <p class="note">A few minutes; ~2 GB of free space are needed while it runs.</p>
   <div class="row">
-    <input type="text" id="psp" placeholder="Memory stick, e.g. E:\ or /Volumes/Untitled">
-    <button class="btn small" id="pickPsp">Choose...</button>
-    <button class="btn small" id="findPsp">Find PSP</button>
+    <button class="btn go" id="go" disabled>Start</button>
+    <button class="btn" id="installOnly" disabled title="Copy the last build onto the PSP">Install on PSP only</button>
   </div>
-  <div class="found" id="found"></div>
-
-  <div class="sec"><span class="num"><b>3</b></span>PSP toolchain</div>
-  <div class="status" id="tool"><span class="dot"></span><span class="txt">Checking...</span></div>
-
-  <div class="sec"><span class="num"><b>4</b></span>Convert</div>
-  <p class="note">Takes a few minutes and needs ~2 GB of free space while it runs.</p>
-  <div class="row">
-    <button class="btn big red" id="go" disabled>Start conversion</button>
-    <button class="btn small" id="installOnly" disabled title="Copy the last conversion onto the PSP">Install on PSP only</button>
+  <div class="race">
+    <div class="gauge" aria-label="progress">
+      <svg viewBox="0 0 230 150">
+        <path d="M 20 120 A 95 95 0 0 1 210 120" fill="none" stroke="#1b212c" stroke-width="14"/>
+        <path id="arc" d="M 20 120 A 95 95 0 0 1 210 120" fill="none" stroke="#ffd21f" stroke-width="14"
+              pathLength="100" stroke-dasharray="0 100"/>
+        <path d="M 172 46 A 95 95 0 0 1 210 120" fill="none" stroke="#ff2338" stroke-width="4" transform="translate(0 -12)" opacity=".8"/>
+        <g id="ticks"></g>
+        <g id="needle"><line x1="115" y1="120" x2="115" y2="34" stroke="#fff" stroke-width="3"/><circle cx="115" cy="120" r="8" fill="#ffd21f"/></g>
+      </svg>
+      <div class="val"><span id="pct">0</span><small>%</small></div>
+    </div>
+    <ul class="steps" id="steps"></ul>
   </div>
-  <div class="tacho" id="tacho"></div>
-  <div class="steps" id="steps"></div>
   <pre class="log" id="log"></pre>
-  <div class="error" id="error"></div>
-  <div class="done" id="done">
-    <h3>Finished</h3>
+  <div class="busted" id="error"><h3>Busted</h3><p id="errorText"></p></div>
+  <div class="finish" id="done">
+    <h3>Race complete</h3>
     <p class="note" id="doneText"></p>
-    <button class="btn small" id="open">Open folder</button>
+    <button class="btn" id="open">Open folder</button>
   </div>
 
   <footer>
@@ -228,15 +279,26 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const SLOTS = ["a"];
-const PART = { verify: "Check", extract: "Read", recomp: "Recompile", pack: "Pack data" };
+const NAMES = { verify: "Check disc", extract: "Read disc", recomp: "Recompile game code", pack: "Pack game data",
+                toolchain: "PSP toolchain", compile: "Compile for PSP", folder: "Build PSP folder", install: "Install on PSP" };
 let verified = {}, slot = { a: null }, toolOk = false, built = [], polling = null, last = {};
-function stepName(id) {
-  const m = /^(verify|extract|recomp|pack)-(\d)$/.exec(id);
-  if (m) return PART[m[1]] + " disc";
-  return { toolchain: "PSP toolchain", compile: "Compile for PSP", folder: "Build PSP folder", install: "Install on PSP" }[id] || id;
-}
+const stepName = (id) => NAMES[id.replace(/-\d$/, "")] || id;
 
-for (let i = 0; i < 24; i++) { const t = document.createElement("i"); if (i >= 18) t.className = "hot"; $("tacho").appendChild(t); }
+// speedometer ticks
+for (let i = 0; i <= 10; i++) {
+  const a = Math.PI * (1 - i / 10), r1 = 82, r2 = i % 5 ? 74 : 68;
+  const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  l.setAttribute("x1", 115 + r1 * Math.cos(a)); l.setAttribute("y1", 120 - r1 * Math.sin(a));
+  l.setAttribute("x2", 115 + r2 * Math.cos(a)); l.setAttribute("y2", 120 - r2 * Math.sin(a));
+  l.setAttribute("stroke", i >= 8 ? "#ff2338" : "#8b94a5"); l.setAttribute("stroke-width", i % 5 ? 2 : 3);
+  $("ticks").appendChild(l);
+}
+function gauge(p) {
+  p = Math.max(0, Math.min(1, p || 0));
+  $("arc").setAttribute("stroke-dasharray", (p * 100) + " 100");
+  $("needle").style.transform = "rotate(" + (-90 + 180 * p) + "deg)";
+  $("pct").textContent = Math.round(p * 100);
+}
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
@@ -261,18 +323,18 @@ function good(which) {
 
 function card(which) {
   const c = $("card-" + which), k = slot[which], v = k ? verified[k] : null;
-  c.className = "card";
+  c.className = "panel";
   let txt = "No disc chosen", pct = 0;
   if (v && v.ok === undefined) {
     c.classList.add("busy"); pct = v.progress || 0;
     txt = (v.step || "Checking") + "... " + Math.round(pct * 100) + "%";
   } else if (v && v.ok) {
-    c.classList.add("ok"); pct = 1; txt = "Verified: " + v.name + " -> PSP/GAME/" + v.folder;
+    c.classList.add("ok"); pct = 1; txt = v.name + "  \u2192  PSP/GAME/" + v.folder;
   } else if (v) {
     c.classList.add("bad"); pct = 1; txt = v.message || "Unknown disc";
   }
   c.querySelector(".txt").textContent = txt;
-  c.querySelector(".bar i").style.width = (pct * 100) + "%";
+  c.querySelector(".meter i").style.width = (pct * 100) + "%";
 }
 
 function folders() {
@@ -306,17 +368,16 @@ function render(s) {
   last = s || {};
   for (const [k, h] of Object.entries(last.hashes || {})) verified[k] = h;
   SLOTS.forEach(card);
-  const lit = Math.round((last.progress || 0) * 24);
-  [...$("tacho").children].forEach((t, i) => t.classList.toggle("on", i < lit));
+  gauge(last.progress);
   const inst = last.install || {};
-  $("steps").innerHTML = (last.steps || []).map((st) =>
-    `<div class="step ${st.state}"><span class="dot"></span>${stepName(st.id)}` +
-    (st.id === "install" && inst.running ? " " + Math.round(inst.progress * 100) + "%" : "") + `</div>`).join("");
+  $("steps").innerHTML = (last.steps || []).map((st, i) =>
+    `<li class="${st.state}"><b>${i + 1}</b><span>${stepName(st.id)}` +
+    (st.id === "install" && inst.running ? " " + Math.round(inst.progress * 100) + "%" : "") + `</span></li>`).join("");
   const log = $("log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
   log.textContent = (last.log || []).join("\n");
   if (atEnd) log.scrollTop = log.scrollHeight;
   $("error").style.display = last.error ? "block" : "none";
-  $("error").textContent = last.error ? "Stopped: " + last.error : "";
+  $("errorText").textContent = last.error || "";
   $("done").style.display = last.done ? "block" : "none";
   const fl = (last.folders || []).map((f) => "PSP/GAME/" + f).join(" and ");
   const t = $("doneText");
@@ -324,14 +385,14 @@ function render(s) {
   if (inst.done) {
     t.textContent = "Installed on your PSP (" + inst.target + "). " +
       (inst.copied && inst.copied.length ? "Copied: " + inst.copied.join(", ") + ". " : "Everything was already up to date. ") +
-      "Stop USB Connection on the PSP and start the game from the XMB (custom firmware needed).";
+      "Stop USB Connection and start the game from the XMB (custom firmware needed).";
   } else {
     t.append("Copy ");
     const p = document.createElement("span"); p.className = "path"; p.textContent = last.output || ""; t.append(p);
     t.append(" to your memory stick so that it ends up as " + (fl || "PSP/GAME/...") +
       ", or pick your PSP above and press Install on PSP only.");
   }
-  $("go").textContent = last.running ? "Working..." : "Start conversion";
+  $("go").textContent = last.running ? "Racing" : "Start";
   ready(!!last.running);
 }
 
@@ -368,7 +429,7 @@ $("findPsp").onclick = async () => {
   }
   if (r.found.length === 1) $("psp").value = r.found[0];
   for (const f of r.found) {
-    const b = document.createElement("button"); b.className = "btn small"; b.textContent = f;
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = f;
     b.onclick = () => { $("psp").value = f; ready(false); }; box.appendChild(b);
   }
   ready(false);
@@ -384,6 +445,7 @@ $("installOnly").onclick = async () => {
   poll();
 };
 $("open").onclick = () => api("/api/open-output", {});
+gauge(0);
 info().then(() => api("/api/status").then(render));
 </script>
 </body>
