@@ -52,7 +52,8 @@ make it the default. Turn it on in the settings menu and restart the game.
 
 Known issues:
 
-- European version with the Media Engine on: some graphics glitches in the menus before the race (races are fine)
+- The menus still glitch with the Media Engine on, mostly in the European version (the language screen leaves old
+  highlight streaks behind, for example). Races are fine, and with the Media Engine off the menus are clean
 - Heavy scenes drop to ~30 fps
 - I've only tested on a PSP-3000. If you have a 1000 or 2000, I'd like to hear whether it runs
 
