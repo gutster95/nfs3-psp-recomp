@@ -1119,7 +1119,7 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
 
 /* 16:9 with hi-res: the 3D scene fills 480 columns (GTE x squeezed to 3/4, gte.c). The race HUD (its own ordering
  * table, game.h NFS3_HUD_OT) keeps its 4:3 proportions and moves out to the 16:9 edges by zones: elements in the
- * left part of the PS1 picture (lap times) move left by the width of a side band, elements in the right part
+ * left part of the PS1 picture (lap times, right edge before 34%) move left by the width of a side band, elements in the right part
  * (minimap, position) move right, the middle (speed, gear, pause menu, messages) stays centred. Whole elements move
  * by the same amount, so digits stay next to their icons (scaling positions towards the edges, as the GT2 port did,
  * tore NFS3's lap time away from its clock icon). The zone of a primitive in a small drawing area of its own (the
@@ -1131,11 +1131,13 @@ static void hud_map(const Frame *f, int lo, int hi, int ylo, int yhi, float *k, 
     float fx = (float)f->x, fw = (float)f->w;
     *k = f->kx3 * 0.75f; *a = fx + fw * 0.5f; *b = 240.0f;
     if ((float)(hi - lo) > fw * 0.9f) { *k = 0; return; }
-    float c = (float)(g_rs.clip_x1 - g_rs.clip_x0) < fw * 0.5f ? (float)(g_rs.clip_x0 + g_rs.clip_x1) * 0.5f
-                                                                   : (float)(lo + hi) * 0.5f;
-    float rel = (c - fx) / fw, band = 240.0f - fw * 0.5f * *k;   /* side band: 60 PSP pixels */
-    if (rel < 0.37f) *b -= band;
-    else if (rel > 0.70f) *b += band;
+    /* by the element's edges: the lap times end at 32% of the width, the speed's hundreds digit (a primitive of
+     * its own) starts at 35% - by its centre it went left with the lap times */
+    float l = (float)lo, r = (float)hi;
+    if ((float)(g_rs.clip_x1 - g_rs.clip_x0) < fw * 0.5f) { l = (float)g_rs.clip_x0; r = (float)g_rs.clip_x1; }
+    float band = 240.0f - fw * 0.5f * *k;   /* side band: 60 PSP pixels */
+    if ((r - fx) / fw < 0.34f) *b -= band;
+    else if ((l - fx) / fw > 0.70f) *b += band;
 }
 
 /* scissor in the hi-res buffer for the current drawing area */

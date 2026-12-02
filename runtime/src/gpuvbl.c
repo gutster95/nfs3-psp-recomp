@@ -107,7 +107,7 @@ void gpu_present(void)
         sceCtrlPeekBufferPositive(&pad, 1);
         unsigned want = PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT;
         int down = (pad.Buttons & want) == want;
-        if (down && !combo_down && !g_me_active) gpu_snapshot();
+        if (down && !combo_down) gpu_snapshot();
         combo_down = down;
     }
     {   /* settings.txt snap_at1=<vblank>, snap_at2=<interval>: 16 timed snapshots with the real time logged (game

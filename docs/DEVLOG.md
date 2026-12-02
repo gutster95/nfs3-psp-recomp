@@ -403,3 +403,15 @@
 - Road lines: not gaps (pictures pre-filled with magenta showed none) and not semi-transparent primitives; the
   same lines appear in the 1x rendering. Left as they are for now (user's decision). settings copylog=<vblank> logs
   VRAM copies and frame reads.
+- PSP check (user): the speed's hundreds digit went left with the lap times (its centre lay left of the zone
+  border). Zones now go by the element's edges: left if it ends before 34% of the width, right if it starts after
+  70%. Speed digits together again (PPSSPP, 101-112 km/h).
+- Screenshots on L+R+SELECT also with the Media Engine (the displayed buffer, no GE sync), written to logdir.txt's
+  directory. PSPLink's `scrshot host0:/x.bmp` takes one from the PC without touching the game.
+- Europe with the Media Engine (never tested before; the user's run froze when the race started): with the gas
+  script one run hung in the intro movie (game stuck inside an interrupt handler: in_irq 1, i_stat 04d, DMA2 flag
+  set, polls going on), the next run of the same build reached the race (52.7 fps). A build without the memory
+  profile ran fine, but a memory-profile recording run with the ME found no function with I/O missing from the
+  profile - not the cause. Intermittent; open.
+- Git Bash converted NFS3_BUILD_DIR=/root/... into a Windows path for wsl: EU builds ran on /mnt/c and failed now
+  and then ("game.h: No such file"). Use MSYS_NO_PATHCONV=1 for such wsl calls.

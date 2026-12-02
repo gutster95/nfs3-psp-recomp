@@ -143,10 +143,20 @@ void gpu_snapshot(void)
     static int n;
     static uint16_t r[1024];
     char path[300];
-    ge_sync();
-    const uint16_t *fb = ge_display_buffer();
+    extern char g_outdir[256];
+    extern int g_me_active;
+    const uint16_t *fb;
+    if (g_me_active) {   /* Media Engine: no GE sync from here - the picture on screen is complete */
+        void *top; int bw, fmt;
+        sceDisplayGetFrameBuf(&top, &bw, &fmt, PSP_DISPLAY_SETBUF_IMMEDIATE);
+        if (!top) return;
+        fb = (const uint16_t *)((uintptr_t)top | 0x40000000u);
+    } else {
+        ge_sync();
+        fb = ge_display_buffer();
+    }
     for (;; n++) {
-        snprintf(path, sizeof path, "%ssnap%d.bmp", g_basedir, n);
+        snprintf(path, sizeof path, "%ssnap%d.bmp", g_outdir, n);   /* logdir.txt: memory stick, not USB */
         if (!file_exists(path) || n >= 999) break;
     }
     /* the whole BMP is built in RAM and written with one call: row by row it took seconds over PSPLink's USB */
@@ -193,7 +203,7 @@ void gpu_snapshot(void)
         }
     }
     extern int g_gedump;
-    g_gedump = 1;                             /* and the next big display list to geframe.bin (io.c gpu_dump) */
+    if (!g_me_active) g_gedump = 1;                             /* and the next big display list to geframe.bin (io.c gpu_dump) */
     logf_("snapshot %d written (snap%d.bmp)\n", n, n);
     n++;
 }
