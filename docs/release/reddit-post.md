@@ -2,7 +2,7 @@ Post for r/PSP (also fits r/needforspeed and r/emulation). Title, images and bod
 
 ---
 
-**Title:** After GT2, I recompiled Need for Speed III: Hot Pursuit into a native PSP game - 16:9, PSP resolution, no CD loading (USA + Europe)
+**Title:** After GT2, I recompiled Need for Speed III: Hot Pursuit into a native PSP game (16:9, PSP resolution, no CD loading, USA + Europe)
 
 **Images** (build/shots/reddit, in this order):
 1. 1-start-go.png
@@ -14,60 +14,52 @@ Post for r/PSP (also fits r/needforspeed and r/emulation). Title, images and bod
 
 **Body:**
 
-Some of you saw the Gran Turismo 2 port a while ago. Same idea, different game: Need for Speed III: Hot Pursuit,
-the PS1 version, running on the PSP as a normal homebrew program. It doesn't use an emulator. The PS1 code gets
-translated to C and compiled for the PSP, and the PS1 hardware (graphics chip, geometry math, sound, CD drive,
-memory card) is rebuilt on top of what the PSP has.
+Some of you saw the Gran Turismo 2 port a while ago. This one is Need for Speed III: Hot Pursuit, the PS1 version,
+running on the PSP as a normal homebrew program. There's no emulator involved. The PS1 code gets translated to C and
+compiled for the PSP, and I rebuilt the PS1 hardware (graphics chip, geometry math, sound, CD drive, memory card) on
+top of what the PSP has.
 
-**What's different from playing it in POPS**
+Compared to playing it in POPS:
 
-- Rendered at 480x272 instead of a stretched 320x240 picture
-- Proper 16:9. You actually see more of the road at the sides, and I widened the game's own culling so scenery
-  doesn't pop in at the edges. The HUD keeps its normal shape
+- It renders at 480x272 instead of stretching a 320x240 picture
+- 16:9 shows more of the road at the sides. I widened the game's own culling so scenery doesn't pop in at the edges,
+  and the HUD keeps its normal shape
 - Optional texture smoothing on the 3D scene (menus and text stay sharp)
-- No CD drive, so loading is quick and quiet
+- There's no CD drive to wait for, so loading is quick and quiet
 - Saves go to regular PSP save data
-- Settings menu on L + R + SELECT: 16:9 / 4:3, texture filter, FPS counter, shoulder button layout, and a
+- L + R + SELECT opens a settings menu: 16:9 / 4:3, texture filter, FPS counter, shoulder button layout, and a
   "Media Engine" switch
 
-**Versions**
+It works with the USA disc (SLUS-00620) and the European one (SLES-01154, all six languages). Each gets its own PSP
+folder and its own saves. The European version runs at 50 Hz like a PAL PlayStation, so lap times and game speed match
+a PAL console.
 
-- USA **SLUS-00620**
-- Europe **SLES-01154** (all six languages)
+I don't share any game files. You run a converter on your PC (Windows, macOS or Linux; double-click and it opens in
+your browser), pick your own .cue/.bin, and it builds the PSP folder from your disc. If your PSP is plugged in over USB
+it installs directly, and updates only copy what changed. The converter recognises the disc by its game code, so any
+clean dump of those two versions should work. You need custom firmware.
 
-Each one gets its own PSP folder and its own saves. The European one runs at 50 Hz like a PAL PlayStation, so lap
-times and game speed are the same as on a PAL console.
+Frame rate
 
-**No game files are shared**
+The game caps itself at 60. On the main CPU alone, races sit around 43 fps when you actually drive, more on open
+stretches. With the Media Engine switch on, the PSP's second CPU does the graphics work and the average goes up to
+about 50, with 60 in lighter parts. Busy sections with lots of scenery still drop to around 30. The PSP has no geometry
+coprocessor, so all of the PS1's 3D math runs in software, and every PS1 polygon becomes its own draw call on the PSP.
+Most of the frame time goes there, and that's what I'm working on next.
 
-You run a converter on your PC (Windows, macOS, Linux, double-click, it opens in your browser), pick your own
-.cue/.bin and it builds the PSP folder from your disc. If your PSP is plugged in over USB it installs it directly,
-and updates only copy what changed. The disc is recognised by its game code, so any clean dump of those two
-versions should work. You need custom firmware.
+Media Engine mode is off by default for now because it's the newer part, and I'd like more people to try it before I
+make it the default. Turn it on in the settings menu and restart the game.
 
-**Frame rate, honestly**
-
-The game itself caps at 60. On the main CPU alone races sit around 43 fps when you actually drive (more on open
-stretches). With the Media Engine switch on, the PSP's second CPU does the graphics work and that goes up to about
-50 on average, 60 in lighter parts. Busy sections with lots of scenery still drop to around 30. The PSP has no
-geometry coprocessor, so all of the PS1's 3D math runs in software, and every PS1 polygon turns into its own draw
-call on the PSP. That's where the time goes, and it's what I'm working on next.
-
-The Media Engine mode is off by default for now. It's the newer part and I want more people to try it before it
-becomes the default. Switch it on in the settings menu and restart the game.
-
-**Known issues**
+Known issues:
 
 - European version in 16:9: during a long pause the picture sometimes flips to 4:3 with black bars
 - Heavy scenes drop to ~30 fps
-- Only tested on a PSP-3000. If you have a 1000 or 2000, I'd like to hear whether it runs
+- I've only tested on a PSP-3000. If you have a 1000 or 2000, I'd like to hear whether it runs
 
-**Download and instructions**
+Download and instructions: https://github.com/gutster95/nfs3-psp-recomp
 
-https://github.com/gutster95/nfs3-psp-recomp
-
-**Disclaimer:** This project was heavily supported by AI. The recompiler and especially the performance work
-wouldn't have happened without it.
+Disclaimer: AI helped a lot with this project. The recompiler, and the performance work in particular, wouldn't have
+happened without it.
 
 ---
 
