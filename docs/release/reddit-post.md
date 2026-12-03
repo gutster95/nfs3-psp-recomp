@@ -28,7 +28,7 @@ Compared to playing it in POPS:
 - There's no CD drive to wait for, so loading is quick and quiet
 - Saves go to regular PSP save data
 - L + R + SELECT opens a settings menu: 16:9 / 4:3, texture filter, FPS counter, shoulder button layout, and a
-  "Media Engine" switch
+  "Media Engine" switch (on by default)
 
 It works with the USA disc (SLUS-00620) and the European one (SLES-01154, all six languages). Each gets its own PSP
 folder and its own saves. The European version runs at 50 Hz like a PAL PlayStation, so lap times and game speed match
@@ -47,8 +47,8 @@ about 50, with 60 in lighter parts. Busy sections with lots of scenery still dro
 coprocessor, so all of the PS1's 3D math runs in software, and every PS1 polygon becomes its own draw call on the PSP.
 Most of the frame time goes there, and that's what we're working on next.
 
-Media Engine mode is off by default for now because it's the newer part, and I'd like more people to try it before I
-make it the default. Turn it on in the settings menu and restart the game.
+Media Engine mode is on by default. If you see flicker or menu glitches, turn it off in the settings menu and restart
+the game.
 
 Known issues:
 

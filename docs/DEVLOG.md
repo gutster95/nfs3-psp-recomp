@@ -427,3 +427,9 @@
   ME is clean). Ruled out: async lists, swizzle=0, texture slots (texfresh=1 copies pages on every use),
   uncached vertices, fps digits, draw_kick=1, buffer alternation (tbdiag: "pres:" per present, "prim:" per
   primitive). Open; next step: capture the GE list of a broken picture with and without the ME.
+
+## 2026-12-03 - Media Engine on by default
+
+- After the release the Media Engine GPU path (me_gpu) is the default again (me.c). settings.txt me_gpu=0 or the
+  menu switch turn it off (next start). Players who already saved the menu keep their stored value. The Europe +
+  ME menu glitch stays a known issue (README, Reddit draft).

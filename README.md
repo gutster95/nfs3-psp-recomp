@@ -54,7 +54,7 @@ pauses while it is open; closing it saves the settings.
 | Texture filter | **smooth** (bilinear filtering on 3D textures) or **sharp** |
 | FPS / CPU counter | frame rate and CPU load in the corner |
 | L / R buttons | which shoulder buttons act as the PS1's L1/R1 |
-| Media Engine (faster) | draws the graphics on the PSP's second CPU: about 8 fps more in races. Takes effect at the next start. Off by default while it gets more testing |
+| Media Engine (faster) | draws the graphics on the PSP's second CPU: about 8 fps more in races. Takes effect at the next start. On by default; switch it off if you see glitches |
 
 ## Features
 
@@ -64,7 +64,7 @@ pauses while it is open; closing it saves the settings.
 - Bilinear texture filtering on the 3D scene (text and menus stay sharp).
 - No CD drive: the disc is converted into a data pack on the memory stick; loading is fast and silent.
 - Saves go to normal PSP save data.
-- Optional Media Engine mode (second CPU) for higher frame rates.
+- Media Engine mode (second CPU, on by default) for higher frame rates.
 
 ## Performance
 
@@ -84,7 +84,7 @@ coprocessor, so the PS1's GTE math runs in software, and every PS1 primitive bec
   highlighted before keep the left half of their light streak). Races are fine. Without the Media Engine the menus
   are clean.
 - Heavy race scenes drop to ~30 fps.
-- The Media Engine mode is new; if you see flicker or tearing, switch it off in the settings menu.
+- If you see flicker or tearing, switch the Media Engine off in the settings menu (it takes effect at the next start).
 - PSP-1000 (32 MB) untested.
 
 ## How it works (developers)
