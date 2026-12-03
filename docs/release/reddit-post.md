@@ -57,7 +57,7 @@ Known issues:
 - Heavy scenes drop to ~30 fps
 - I've only tested on a PSP-3000. If you have a 1000 or 2000, I'd like to hear whether it runs
 
-Download and instructions: https://github.com/gutster95/nfs3-psp-recomp
+Download: https://github.com/gutster95/nfs3-psp-recomp/releases/latest (instructions in the README)
 
 Disclaimer: this port was made with heavy AI assistance. Without it, neither the recompiler nor the performance work
 would exist.
@@ -65,8 +65,5 @@ would exist.
 ---
 
 Before posting:
-- Push the current master first (the converter, the Europe support and the settings menu are only local so far).
-- There is no GitHub release yet: either make one and link `releases/latest`, or keep the repository link (the
-  converter runs straight from the downloaded repository).
 - Test the "Media Engine" menu switch with real buttons once before posting; scripted input does not reach the menu.
 - The numbers: main CPU ~43 / ME ~50 fps are from the user's own race (2026-11-29); the scripted test gives ~52 / ~58.

@@ -24,7 +24,8 @@ PSP folder on your own computer.
 
 ## Converting
 
-1. Download this repository and unpack it.
+1. Download `nfs3-psp-converter-0.1.zip` from [Releases](https://github.com/gutster95/nfs3-psp-recomp/releases/latest)
+   and unpack it (downloading the repository works the same way).
 2. Start the converter:
    - Windows: double-click `convert.bat`
    - macOS: double-click `convert.command`
