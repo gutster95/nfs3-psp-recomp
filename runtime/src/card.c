@@ -4,6 +4,7 @@
  *
  * The BIOS's raw sector functions (NFS3 uses the BIOS card file system on top of them, cardfs.c):
  *   _card_info(port)               A0:AB  -> SwCARD event (IOE: card present, TIMEOUT: no card)
+ *   _card_load(port)               A0:AC  -> SwCARD event (directory read)
  *   _card_read(port, sector, dst)  B0:4F  -> HwCARD event when done
  *   _card_write(port, sector, src) B0:4E  -> HwCARD event when done (src = 0: "_new_card" acknowledge)
  * The results are delivered like the BIOS does - as events whose callbacks run in interrupt context - a little
@@ -129,6 +130,15 @@ static int g_log_ops = 64;   /* log the first card operations */
 uint32_t card_info(uint32_t port)
 {
     if (g_log_ops > 0) { g_log_ops--; logf_("card: info(port %02x)\n", (unsigned)port); }
+    bios_event_later(SW_CARD, slot1(port) ? EV_IOE : EV_TIMEOUT);
+    return 1;
+}
+
+/* _card_load: the BIOS reads the card's directory into its own buffer; cardfs.c works on the image directly, so only
+ * the completion event is left. NFS3 calls it before creating a save (after _new_card) and polls the SwCARD events. */
+uint32_t card_load(uint32_t port)
+{
+    if (g_log_ops > 0) { g_log_ops--; logf_("card: load(port %02x)\n", (unsigned)port); }
     bios_event_later(SW_CARD, slot1(port) ? EV_IOE : EV_TIMEOUT);
     return 1;
 }

@@ -86,7 +86,7 @@ coprocessor, so the PS1's GTE math runs in software, and every PS1 primitive bec
   are clean.
 - Heavy race scenes drop to ~30 fps.
 - If you see flicker or tearing, switch the Media Engine off in the settings menu (it takes effect at the next start).
-- PSP-1000 (32 MB) untested.
+- PSP-1000 (32 MB): one report so far (issue #1): Europe reaches a race, USA crashed while loading one. Not solved yet.
 
 ## How it works (developers)
 

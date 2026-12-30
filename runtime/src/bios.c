@@ -201,6 +201,7 @@ static void bios_a0(PsxCpu *c, uint32_t n)
     case 0x70: logf_("BIOS _bu_init\n"); return;
     case 0x72: return;                                              /* CdRemove */
     case 0xAB: c->r[2] = card_info(a0); return;                     /* _card_info */
+    case 0xAC: c->r[2] = card_load(a0); return;                     /* _card_load */
     }
     fatal(c, "unimplemented BIOS A0:%02X (ra=%08x)", (unsigned)n, (unsigned)c->r[31]);
 }

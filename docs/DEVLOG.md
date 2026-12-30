@@ -433,3 +433,15 @@
 - After the release the Media Engine GPU path (me_gpu) is the default again (me.c). settings.txt me_gpu=0 or the
   menu switch turn it off (next start). Players who already saved the menu keep their stored value. The Europe +
   ME menu glitch stays a known issue (README, Reddit draft).
+
+## 2026-12-30 - GitHub issue #1 (PSP-1000): crash on save, US crash on race load
+
+- Saving on a card without a save crashed (US and EU): BIOS A0:AC (_card_load) was missing. NFS3 calls it after
+  _new_card before it creates the file and polls the SwCARD events. Now it delivers that event like _card_info
+  (card.c). PPSSPP, me_gpu=0: "save settings" on an empty card -> "settings saved" on US and EU; US restarted with
+  the save: loaded, race starts. Not tested on a real PSP.
+- US, race load: "desiredInd:119 is BS" + B0:38 (range check in 8009e800), then a jump to cf4ff0f0 from the libetc
+  interrupt dispatcher (800cc848): PS1 RAM incl. the handler table at 8010ce78 is corrupted. Open, not reproduced;
+  the same track loads from the same reads in our runs. The reporter's PSP-1000 is the first run on the ME's
+  "table 3" (all our logs: table 2), with menu glitches before the crash. Unproven suspect: the ME path. Next: a
+  report with me_gpu=0 and a checksum of the disc image.
