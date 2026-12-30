@@ -445,3 +445,5 @@
   the same track loads from the same reads in our runs. The reporter's PSP-1000 is the first run on the ME's
   "table 3" (all our logs: table 2), with menu glitches before the crash. Unproven suspect: the ME path. Next: a
   report with me_gpu=0 and a checksum of the disc image.
+
+- Release 0.1.1: this fix, otherwise 0.1 (converter zip = git archive of the tag minus docs/release).
